@@ -1,0 +1,32 @@
+# ===== ความลับ — ห้ามขึ้น GitHub =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+service-account*.json
+gcp-key*.json
+
+# ===== ของที่สร้างใหม่ได้เอง =====
+node_modules/
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# ===== log และไฟล์ชั่วคราว =====
+*.log
+npm-debug.log*
+.ngrok/
+tmp/
+
+# ===== ไฟล์ของ editor / ระบบปฏิบัติการ =====
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

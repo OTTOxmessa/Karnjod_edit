@@ -1,0 +1,11 @@
+{
+  "name": "in-out-come",
+  "private": true,
+  "workspaces": ["apps/api", "apps/liff"],
+  "scripts": {
+    "db:up": "docker compose up -d db",
+    "dev:api": "npm run start:dev -w apps/api",
+    "dev:liff": "npm run dev -w apps/liff",
+    "test": "npm test -w apps/api"
+  }
+}

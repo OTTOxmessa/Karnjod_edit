@@ -1,0 +1,12 @@
+import { Module } from '@nestjs/common';
+import { LineController } from './line.controller';
+import { LineService } from './line.service';
+import { LineEventHandler } from './line-event.handler';
+import { FinanceModule } from '../finance/finance.module';
+
+@Module({
+  imports: [FinanceModule],
+  controllers: [LineController],
+  providers: [LineService, LineEventHandler],
+})
+export class LineModule {}

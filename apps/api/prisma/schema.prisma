@@ -1,0 +1,160 @@
+// โครงสร้างฐานข้อมูลน้องตังค์ — เงินทุกช่องเก็บเป็น "สตางค์" (Int) ไม่ใช้ทศนิยม
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum TxType {
+  INCOME
+  EXPENSE
+}
+
+enum TxSource {
+  TEXT
+  SLIP
+  LIFF
+}
+
+enum SlipStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+enum GroupStatus {
+  OPEN
+  SETTLED
+}
+
+model User {
+  id           String        @id @default(cuid())
+  lineUserId   String        @unique
+  displayName  String?
+  createdAt    DateTime      @default(now())
+  transactions Transaction[]
+  categories   Category[]
+  slips        Slip[]
+  budgets      Budget[]
+  memberships  GroupMember[]
+}
+
+model Category {
+  id           String        @id @default(cuid())
+  userId       String? // null = หมวดกลางที่ทุกคนใช้
+  user         User?         @relation(fields: [userId], references: [id])
+  name         String
+  type         TxType
+  keywords     String[] // คำที่ผู้ใช้เคยแก้เป็นหมวดนี้
+  transactions Transaction[]
+  budgets      Budget[]
+}
+
+model Transaction {
+  id           String     @id @default(cuid())
+  userId       String
+  user         User       @relation(fields: [userId], references: [id])
+  categoryId   String?
+  category     Category?  @relation(fields: [categoryId], references: [id])
+  type         TxType
+  amountSatang Int
+  note         String
+  occurredAt   DateTime   @default(now())
+  source       TxSource
+  slipId       String?    @unique
+  slip         Slip?      @relation(fields: [slipId], references: [id])
+  createdAt    DateTime   @default(now())
+
+  @@index([userId, occurredAt])
+}
+
+model Slip {
+  id          String       @id @default(cuid())
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+  imageKey    String
+  transRef    String?      @unique // เลขอ้างอิงจาก QR บนสลิป ใช้กันบันทึกซ้ำ
+  rawAiJson   Json?
+  status      SlipStatus   @default(PENDING)
+  createdAt   DateTime     @default(now())
+  transaction Transaction?
+}
+
+model Budget {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  month       String // รูปแบบ YYYY-MM
+  limitSatang Int
+
+  @@unique([userId, categoryId, month])
+}
+
+model Group {
+  id          String         @id @default(cuid())
+  lineGroupId String
+  name        String
+  status      GroupStatus    @default(OPEN)
+  createdAt   DateTime       @default(now())
+  members     GroupMember[]
+  expenses    GroupExpense[]
+  settlements Settlement[]
+
+  @@index([lineGroupId])
+}
+
+model GroupMember {
+  groupId  String
+  group    Group    @relation(fields: [groupId], references: [id])
+  userId   String
+  user     User     @relation(fields: [userId], references: [id])
+  joinedAt DateTime @default(now())
+
+  @@id([groupId, userId])
+}
+
+model GroupExpense {
+  id           String         @id @default(cuid())
+  groupId      String
+  group        Group          @relation(fields: [groupId], references: [id])
+  paidBy       String // User.id
+  amountSatang Int
+  description  String
+  createdAt    DateTime       @default(now())
+  shares       ExpenseShare[]
+}
+
+model ExpenseShare {
+  expenseId   String
+  expense     GroupExpense @relation(fields: [expenseId], references: [id])
+  userId      String
+  shareSatang Int
+
+  @@id([expenseId, userId])
+}
+
+model Settlement {
+  id           String    @id @default(cuid())
+  groupId      String
+  group        Group     @relation(fields: [groupId], references: [id])
+  fromUser     String
+  toUser       String
+  amountSatang Int
+  paidAt       DateTime?
+}
+
+model AiLog {
+  id        String   @id @default(cuid())
+  task      String // parse | slip | chat | summary
+  input     String
+  output    String?
+  latencyMs Int?
+  tokens    Int?
+  ok        Boolean
+  createdAt DateTime @default(now())
+}

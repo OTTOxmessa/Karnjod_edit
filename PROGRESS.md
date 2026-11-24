@@ -1,0 +1,88 @@
+# PROGRESS — บันทึกความคืบหน้าน้องตังค์
+
+อัปเดตไฟล์นี้ทุกครั้งที่ทำงานเสร็จหนึ่งช่วง เขียนสั้นๆ ว่าทำอะไร ติดอะไร และขั้นต่อไปคืออะไร
+รหัส FR / NFR อ้างอิงจาก [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
+
+## สถานะรวม
+
+| สัปดาห์ | เป้าหมาย | สถานะ |
+| --- | --- | --- |
+| 0 | วางหัวข้อ, requirement, โครงโปรเจกต์ | ✅ เสร็จ |
+| 1 | บอทตอบได้ + บันทึกด้วย regex (FR-01, 02) | 🟡 เขียนโค้ดแล้ว ยังไม่ได้ต่อ LINE จริง |
+| 2 | ใส่ AI: แปลงข้อความ, Flex ยืนยัน, ถามตอบ (FR-03, 04, 07, 08) | ⬜ ยังไม่เริ่ม |
+| 3 | อ่านสลิป (FR-05, 06) | ⬜ ยังไม่เริ่ม |
+| 4 | โหมดกลุ่ม + เคลียร์บิล (FR-10, 11, 12) | 🟡 อัลกอริทึมหารบิลเขียนแล้ว + test ผ่าน |
+| 5 | LIFF Dashboard, Rich Menu, deploy, README, เดโม (FR-14, 15) | 🟡 มีหน้า LIFF เปล่า |
+
+---
+
+## บันทึก
+
+### 2026-11-23 — วางแผนและโครงโปรเจกต์
+
+**ทำอะไรไปแล้ว**
+- เลือกหัวข้อ "น้องตังค์" (บอทการเงินใน LINE + AI) จากตัวเลือก 3 หัวข้อ
+- เขียน requirement ครบ: FR 17 ข้อ, NFR 7 ข้อ, ส่วนที่ใช้ AI, ข้อจำกัด LINE, tech stack, ฐานข้อมูล, แผน 5 สัปดาห์
+- วางโครงโปรเจกต์แบบ monorepo (npm workspaces): `apps/api` (NestJS) และ `apps/liff` (Next.js)
+- `docker-compose.yml` สำหรับ PostgreSQL 16 และ `.env.example`
+- Prisma schema ครบ 11 ตาราง (รวม `AiLog`) เงินเก็บเป็นสตางค์ทั้งหมด
+- Backend:
+  - `POST /line/webhook` ตรวจ `X-Line-Signature` จาก raw body แล้วตอบ 200 ทันที ประมวลผลเบื้องหลัง (NFR-02, NFR-04)
+  - event `follow` → สร้างผู้ใช้ + ข้อความต้อนรับ (FR-01)
+  - ข้อความ "กาแฟ 65" หรือ "ข้าว 50 น้ำ 15 ค่ารถ 30" → `quickParse` (regex) → บันทึกลงฐานข้อมูล (FR-02, FR-03 แบบไม่ใช้ AI)
+  - ข้อความ "สรุป" → ยอดรายรับ/รายจ่ายเดือนนี้
+  - `AiProvider` interface + Zod schema สำหรับ AI (ตอนนี้ใช้ `StubAiProvider` ไปก่อน)
+  - `split.ts`: หารเท่ากันแบบไม่เสียเศษสตางค์ + เคลียร์บิลแบบ greedy (FR-12)
+  - `GET /health`
+- Unit test 10 เคส (quick-parser 5, split 5) **ผ่านทั้งหมด** และ `tsc` compile ผ่าน
+- LIFF: หน้าแรกที่ `liff.init()` แล้วแสดงชื่อผู้ใช้
+
+**ยังไม่ได้ทดสอบ / ข้อควรรู้**
+- ยังไม่ได้รัน `prisma migrate` กับฐานข้อมูลจริง (ต้องรันบนเครื่องตัวเอง ดูขั้นตอนใน README)
+- ยังไม่ได้ต่อ webhook กับ LINE จริง ต้องสร้าง channel และใช้ ngrok ก่อน
+- ยังไม่ได้ `npm install` ฝั่ง `apps/liff`
+
+**ขั้นต่อไป (สัปดาห์ 1)**
+- [ ] สร้าง LINE Official Account + เปิด Messaging API ใน LINE Developers Console (กำลังทำ 24 พ.ย.)
+- [ ] คัดลอก `.env.example` เป็น `.env` แล้วใส่ `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`
+- [ ] `npm install` → `npm run db:up` → `npx prisma migrate dev --name init` (ใน `apps/api`)
+- [ ] รัน `npm run dev:api` + `ngrok http 3000` แล้วตั้ง Webhook URL เป็น `https://<ngrok>/line/webhook`
+- [ ] ทดสอบใน LINE: แอดเพื่อน, พิมพ์ "กาแฟ 65", พิมพ์ "สรุป"
+- [ ] สร้าง repo บน GitHub และ push ครั้งแรก
+- [ ] seed หมวดหมู่กลาง (อาหาร, เดินทาง, ที่พัก, ช้อปปิ้ง, บันเทิง, อื่นๆ, เงินเดือน)
+
+---
+
+### 2026-11-24 — สร้าง LINE Official Account
+
+**ทำอะไรไปแล้ว**
+- ตัดสินใจใช้ชื่อบัญชี LINE OA ว่า **"ค้านจด"** (เอกสารยังเรียกชื่อโปรเจกต์ว่าน้องตังค์)
+- แก้ข้อความต้อนรับใน `line-event.handler.ts` ให้ใช้ชื่อ "ค้านจด"
+- สร้าง LINE OA สำเร็จ: ชื่อ "ค้านจด" · Basic ID `@742heckk` · ประเภท ผู้เชี่ยวชาญ / ไอที,คอมพิวเตอร์
+
+**ขั้นต่อไป**
+- [x] สร้าง OA ให้เสร็จ
+- [x] ตั้งค่า → เปิดใช้ Messaging API (สร้าง Provider แล้ว) · Channel ID `2012770392`
+- [x] ใส่ Channel secret ใน `.env` แล้ว (ตัดสินใจใช้ secret เดิม ไม่ออกใหม่) — `.env` อยู่ใน `.gitignore`
+- [ ] ออก Channel access token (long-lived) แล้วใส่ `LINE_CHANNEL_ACCESS_TOKEN` ใน `.env`
+- [ ] ปิดข้อความตอบกลับอัตโนมัติ เปิด Webhook
+- [x] เตรียม repo สำหรับ GitHub: `.gitignore` (กัน `.env`, key, node_modules, build), `.gitattributes`, CI workflow — ตรวจแล้วไม่มี secret ในไฟล์ที่จะขึ้น
+- [ ] push ครั้งแรกขึ้น repo https://github.com/OTTOxmessa/Karnjod
+- [ ] (สัปดาห์ 5) ทำหน้า Privacy Policy / Terms of Use แล้วใส่ลิงก์ในหน้าตั้งค่า Provider (ตอนนี้เว้นว่างไว้)
+
+---
+
+### แม่แบบสำหรับบันทึกครั้งต่อไป
+
+```
+### YYYY-MM-DD — <หัวข้อ>
+
+**ทำอะไรไปแล้ว**
+-
+
+**ติดปัญหา / เรียนรู้อะไร**
+-
+
+**ขั้นต่อไป**
+- [ ]
+```

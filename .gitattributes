@@ -1,0 +1,4 @@
+# ให้ทุกไฟล์ข้อความใช้ LF ใน repo (กันปัญหา CRLF จาก Windows)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
