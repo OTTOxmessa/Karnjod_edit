@@ -77,6 +77,7 @@ copy .env apps\api\.env       # Prisma อ่าน DATABASE_URL จากโฟ
 npm run db:up
 cd apps/api
 npx prisma migrate dev --name init
+npm run prisma:seed           # ใส่หมวดหมู่กลาง (รันซ้ำได้)
 cd ../..
 
 # 4) รัน backend

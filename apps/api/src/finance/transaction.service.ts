@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { QuickTx } from './quick-parser';
+import { CategoryLike, guessCategory } from './categorize';
 
 @Injectable()
 export class TransactionService {
@@ -15,22 +16,37 @@ export class TransactionService {
     });
   }
 
+  /** หมวดที่ผู้ใช้คนนี้ใช้ได้: หมวดของตัวเองมาก่อน แล้วตามด้วยหมวดกลาง */
+  private async categoriesFor(userId: string): Promise<CategoryLike[]> {
+    const cats: (CategoryLike & { userId: string | null })[] = await this.prisma.category.findMany({
+      where: { OR: [{ userId }, { userId: null }] },
+    });
+    return cats.sort((a, b) => Number(b.userId !== null) - Number(a.userId !== null));
+  }
+
   /** บันทึกหลายรายการใน transaction เดียว: สำเร็จทั้งหมดหรือไม่บันทึกเลย */
   async recordFromText(lineUserId: string, items: QuickTx[]) {
     const user = await this.upsertUser(lineUserId);
-    return this.prisma.$transaction(
-      items.map((it) =>
+    const categories = await this.categoriesFor(user.id);
+    const rows = items.map((it) => ({
+      ...it,
+      category: guessCategory(it.note, it.type, categories),
+    }));
+    await this.prisma.$transaction(
+      rows.map((r) =>
         this.prisma.transaction.create({
           data: {
             userId: user.id,
-            type: it.type,
-            amountSatang: it.amountSatang,
-            note: it.note,
+            categoryId: r.category?.id ?? null,
+            type: r.type,
+            amountSatang: r.amountSatang,
+            note: r.note,
             source: 'TEXT',
           },
         }),
       ),
     );
+    return rows.map((r) => ({ ...r, categoryName: r.category?.name ?? 'ไม่มีหมวด' }));
   }
 
   /** ยอดรวมรายรับ/รายจ่ายของเดือนปัจจุบัน (ใช้กับปุ่ม "สรุปเดือนนี้") */

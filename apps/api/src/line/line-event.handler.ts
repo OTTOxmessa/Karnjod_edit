@@ -47,9 +47,10 @@ export class LineEventHandler {
         return;
       }
 
-      await this.tx.recordFromText(userId, items);
-      const lines = items.map(
-        (i) => `${i.type === 'INCOME' ? '+' : '-'} ${i.note} ${formatSatang(i.amountSatang)} บาท`,
+      const saved = await this.tx.recordFromText(userId, items);
+      const lines = saved.map(
+        (i) =>
+          `${i.type === 'INCOME' ? '+' : '-'} ${i.note} ${formatSatang(i.amountSatang)} บาท (${i.categoryName})`,
       );
       await this.line.replyText(replyToken, `บันทึกแล้ว\n${lines.join('\n')}`);
     }
