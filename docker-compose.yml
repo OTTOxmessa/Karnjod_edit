@@ -2,9 +2,9 @@ services:
   db:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: nongtang
-      POSTGRES_PASSWORD: nongtang
-      POSTGRES_DB: nongtang
+      POSTGRES_USER: karnjod
+      POSTGRES_PASSWORD: karnjod
+      POSTGRES_DB: karnjod
     ports:
       - "5432:5432"
     volumes:

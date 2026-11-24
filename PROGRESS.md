@@ -1,4 +1,4 @@
-# PROGRESS — บันทึกความคืบหน้าน้องตังค์
+# PROGRESS — บันทึกความคืบหน้า Karnjod (ค้านจด)
 
 อัปเดตไฟล์นี้ทุกครั้งที่ทำงานเสร็จหนึ่งช่วง เขียนสั้นๆ ว่าทำอะไร ติดอะไร และขั้นต่อไปคืออะไร
 รหัส FR / NFR อ้างอิงจาก [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md)
@@ -12,7 +12,7 @@
 | 2 | ใส่ AI: แปลงข้อความ, Flex ยืนยัน, ถามตอบ (FR-03, 04, 07, 08) | ⬜ ยังไม่เริ่ม |
 | 3 | อ่านสลิป (FR-05, 06) | ⬜ ยังไม่เริ่ม |
 | 4 | โหมดกลุ่ม + เคลียร์บิล (FR-10, 11, 12) | 🟡 อัลกอริทึมหารบิลเขียนแล้ว + test ผ่าน |
-| 5 | LIFF Dashboard, Rich Menu, deploy, README, เดโม (FR-14, 15) | 🟡 มีหน้า LIFF เปล่า |
+| 5 | LIFF Dashboard, Rich Menu, deploy, README, เดโม (FR-14, 15) | 🟡 มีหน้า LIFF เปล่า (Vite + React) |
 
 ---
 
@@ -21,7 +21,7 @@
 ### 2026-11-23 — วางแผนและโครงโปรเจกต์
 
 **ทำอะไรไปแล้ว**
-- เลือกหัวข้อ "น้องตังค์" (บอทการเงินใน LINE + AI) จากตัวเลือก 3 หัวข้อ
+- เลือกหัวข้อบอทการเงินใน LINE (ตอนนั้นตั้งชื่อชั่วคราวว่า "น้องตังค์") (บอทการเงินใน LINE + AI) จากตัวเลือก 3 หัวข้อ
 - เขียน requirement ครบ: FR 17 ข้อ, NFR 7 ข้อ, ส่วนที่ใช้ AI, ข้อจำกัด LINE, tech stack, ฐานข้อมูล, แผน 5 สัปดาห์
 - วางโครงโปรเจกต์แบบ monorepo (npm workspaces): `apps/api` (NestJS) และ `apps/liff` (Next.js)
 - `docker-compose.yml` สำหรับ PostgreSQL 16 และ `.env.example`
@@ -43,12 +43,12 @@
 - ยังไม่ได้ `npm install` ฝั่ง `apps/liff`
 
 **ขั้นต่อไป (สัปดาห์ 1)**
-- [ ] สร้าง LINE Official Account + เปิด Messaging API ใน LINE Developers Console (กำลังทำ 24 พ.ย.)
-- [ ] คัดลอก `.env.example` เป็น `.env` แล้วใส่ `LINE_CHANNEL_SECRET`, `LINE_CHANNEL_ACCESS_TOKEN`
+- [x] สร้าง LINE Official Account + เปิด Messaging API (24 พ.ย.)
+- [x] คัดลอก `.env.example` เป็น `.env` แล้วใส่ `LINE_CHANNEL_SECRET` (ยังขาด access token — ดูบันทึก 24 พ.ย.)
 - [ ] `npm install` → `npm run db:up` → `npx prisma migrate dev --name init` (ใน `apps/api`)
 - [ ] รัน `npm run dev:api` + `ngrok http 3000` แล้วตั้ง Webhook URL เป็น `https://<ngrok>/line/webhook`
 - [ ] ทดสอบใน LINE: แอดเพื่อน, พิมพ์ "กาแฟ 65", พิมพ์ "สรุป"
-- [ ] สร้าง repo บน GitHub และ push ครั้งแรก
+- [x] สร้าง repo บน GitHub และ push ครั้งแรก (24 พ.ย.)
 - [ ] seed หมวดหมู่กลาง (อาหาร, เดินทาง, ที่พัก, ช้อปปิ้ง, บันเทิง, อื่นๆ, เงินเดือน)
 
 ---
@@ -56,7 +56,7 @@
 ### 2026-11-24 — สร้าง LINE Official Account
 
 **ทำอะไรไปแล้ว**
-- ตัดสินใจใช้ชื่อบัญชี LINE OA ว่า **"ค้านจด"** (เอกสารยังเรียกชื่อโปรเจกต์ว่าน้องตังค์)
+- ตัดสินใจใช้ชื่อบัญชี LINE OA ว่า **"ค้านจด"**
 - แก้ข้อความต้อนรับใน `line-event.handler.ts` ให้ใช้ชื่อ "ค้านจด"
 - สร้าง LINE OA สำเร็จ: ชื่อ "ค้านจด" · Basic ID `@742heckk` · ประเภท ผู้เชี่ยวชาญ / ไอที,คอมพิวเตอร์
 
@@ -67,8 +67,40 @@
 - [ ] ออก Channel access token (long-lived) แล้วใส่ `LINE_CHANNEL_ACCESS_TOKEN` ใน `.env`
 - [ ] ปิดข้อความตอบกลับอัตโนมัติ เปิด Webhook
 - [x] เตรียม repo สำหรับ GitHub: `.gitignore` (กัน `.env`, key, node_modules, build), `.gitattributes`, CI workflow — ตรวจแล้วไม่มี secret ในไฟล์ที่จะขึ้น
-- [ ] push ครั้งแรกขึ้น repo https://github.com/OTTOxmessa/Karnjod
+- [x] push ครั้งแรกขึ้น repo https://github.com/OTTOxmessa/Karnjod (commit `75c7d6d`, 38 ไฟล์, ไม่มี `.env`)
+- [ ] เช็กว่า GitHub Actions (CI) รันผ่าน — ดูที่แท็บ Actions ของ repo
 - [ ] (สัปดาห์ 5) ทำหน้า Privacy Policy / Terms of Use แล้วใส่ลิงก์ในหน้าตั้งค่า Provider (ตอนนี้เว้นว่างไว้)
+
+---
+
+### 2026-11-24 — เปลี่ยนชื่อโปรเจกต์เป็น Karnjod
+
+**ทำอะไรไปแล้ว**
+- ชื่อโปรเจกต์ใช้ **Karnjod** (ทับศัพท์จาก "ค้านจด") ทุกที่: README, REQUIREMENTS, PROGRESS, `package.json` (`karnjod`), title หน้า LIFF, คอมเมนต์ใน schema, เอกสารออนไลน์
+- ชื่อที่โชว์ใน LINE เปลี่ยนเป็น "Karnjod" แล้ว (ผู้ใช้เปลี่ยนเองใน OA Manager) — ข้อความต้อนรับในแชทยังให้บอทเรียกตัวเองว่า "ค้านจด"
+- ชื่อฐานข้อมูล / user / password ใน `docker-compose.yml`, `.env.example`, `.env` เปลี่ยนจาก `nongtang` → `karnjod`
+- repo GitHub ชื่อ Karnjod อยู่แล้ว
+
+**ขั้นต่อไป**
+- [x] เปลี่ยนชื่อโฟลเดอร์ `O:\in_out_come` → `O:\Karnjod` แล้ว (git และ remote ยังอยู่ครบ)
+- [ ] commit + push การเปลี่ยนชื่อ
+- [ ] ชื่อเอกสาร requirement ออนไลน์ในรายการ artifact ต้องเปลี่ยนเองบน claude.ai (ข้างในแก้แล้ว)
+
+---
+
+### 2026-11-24 — ทบทวน tech stack ตามความเหมาะสมของระบบ
+
+**ทำอะไรไปแล้ว**
+- หลักการใหม่: เลือกเทคโนโลยีที่ดีที่สุดสำหรับระบบ ไม่ใช่เพื่อเติมเรซูเม่
+- คงไว้: TypeScript + NestJS (backend), PostgreSQL + Prisma, Jest, Docker Compose
+- **เปลี่ยน LIFF จาก Next.js เป็น Vite + React** — LIFF ทำงานฝั่ง browser ล้วน ไม่ได้ใช้ SSR จึงใช้ SPA ที่เบาและ deploy เป็น static ได้
+  - ลบ `app/`, `lib/`, `next.config.mjs` → ใหม่: `index.html`, `vite.config.ts`, `src/{main,App}.tsx`, `src/liff.ts`
+  - ตัวแปร env: `NEXT_PUBLIC_*` → `VITE_LIFF_ID`, `VITE_API_URL` (แก้ใน `.env` และ `.env.example` แล้ว)
+  - ทดสอบแล้ว: `tsc` ผ่าน, `vite build` ผ่าน
+- บันทึกเรื่อง deploy: backend ต้องอยู่บน host ที่ไม่หลับ เพราะ reply token ใช้ได้ราว 1 นาที
+
+**ขั้นต่อไป**
+- [ ] commit + push (รวมกับการเปลี่ยนชื่อ)
 
 ---
 

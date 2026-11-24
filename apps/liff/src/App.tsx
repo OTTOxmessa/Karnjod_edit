@@ -1,9 +1,7 @@
-'use client';
-
 import { useEffect, useState } from 'react';
-import { initLiff } from '../lib/liff';
+import { initLiff } from './liff';
 
-export default function Home() {
+export default function App() {
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,7 +17,7 @@ export default function Home() {
   return (
     <main>
       <h1>สวัสดี {name}</h1>
-      {/* TODO สัปดาห์ 5: ดึง /api/transactions แล้ววาดกราฟด้วย Recharts (FR-14, FR-15) */}
+      {/* TODO สัปดาห์ 5: ดึงรายการจาก API แล้ววาดกราฟด้วย Recharts (FR-14, FR-15) */}
       <p>Dashboard รายรับรายจ่ายจะอยู่ตรงนี้</p>
     </main>
   );

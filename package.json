@@ -1,5 +1,5 @@
 {
-  "name": "in-out-come",
+  "name": "karnjod",
   "private": true,
   "workspaces": ["apps/api", "apps/liff"],
   "scripts": {

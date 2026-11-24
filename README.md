@@ -1,4 +1,4 @@
-# น้องตังค์ (in_out_come)
+# Karnjod (ค้านจด)
 
 LINE Official Account ที่มี AI ช่วยจดรายรับรายจ่าย อ่านสลิป ตอบคำถามเรื่องเงิน และหารค่าใช้จ่ายในกลุ่มเพื่อน
 
@@ -8,7 +8,7 @@ LINE Official Account ที่มี AI ช่วยจดรายรับร
 ## โครงสร้างโปรเจกต์
 
 ```
-in_out_come/
+Karnjod/
 ├── README.md
 ├── PROGRESS.md                  บันทึกความคืบหน้า (อัปเดตทุกครั้งที่ทำเสร็จ)
 ├── docs/
@@ -40,9 +40,13 @@ in_out_come/
     │           ├── ai-provider.interface.ts
     │           ├── schemas.ts             Zod schema ของ JSON ที่ AI ต้องตอบ
     │           └── stub.provider.ts       ตัวสำรองก่อนต่อ AI จริง
-    └── liff/                    Dashboard ใน LINE — Next.js
-        ├── app/page.tsx         หน้าแรก (liff.init + ชื่อผู้ใช้)
-        └── lib/liff.ts          เริ่ม LIFF + ขอ ID token
+    └── liff/                    Dashboard ใน LINE — Vite + React (SPA)
+        ├── index.html
+        ├── vite.config.ts       อ่าน VITE_* จาก .env ที่ root
+        └── src/
+            ├── main.tsx         จุดเริ่ม React
+            ├── App.tsx          หน้าแรก (liff.init + ชื่อผู้ใช้)
+            └── liff.ts          เริ่ม LIFF + ขอ ID token
 ```
 
 ## ต้องมีอะไรบ้าง
