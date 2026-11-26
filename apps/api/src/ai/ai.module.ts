@@ -6,6 +6,7 @@ import { GeminiProvider } from './gemini.provider';
 import { StubAiProvider } from './stub.provider';
 
 const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_FALLBACK_MODEL = 'gemini-3.7-flash';
 
 @Module({
   providers: [
@@ -20,8 +21,10 @@ const DEFAULT_MODEL = 'gemini-3.8-flash';
           return new StubAiProvider();
         }
         const model = config.get<string>('AI_MODEL') || DEFAULT_MODEL;
-        new Logger('AiModule').log(`Using Gemini model: ${model}`);
-        return new GeminiProvider(key, model);
+        const fallback = config.get<string>('AI_FALLBACK_MODEL') || DEFAULT_FALLBACK_MODEL;
+        const models = [...new Set([model, fallback])];
+        new Logger('AiModule').log(`Using Gemini models: ${models.join(' → ')}`);
+        return new GeminiProvider(key, models);
       },
     },
     AiService,

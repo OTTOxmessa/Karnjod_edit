@@ -1,7 +1,9 @@
+import { Logger } from '@nestjs/common';
 import { GoogleGenAI } from '@google/genai';
 import { ZodType } from 'zod';
 import { AiProvider, CategoryOption } from './ai-provider.interface';
 import { ParseResult, ParseResultSchema, SlipData, SlipSchema } from './schemas';
+import { callWithFallback } from './retry';
 
 const PARSE_SYSTEM = `คุณคือผู้ช่วยจดรายรับรายจ่ายชื่อ "ค้านจด"
 แปลงข้อความของผู้ใช้ (ภาษาใดก็ได้) เป็นรายการรายรับ/รายจ่าย
@@ -22,10 +24,12 @@ const SLIP_SYSTEM = `อ่านรูปสลิปโอนเงินห�
 /** ใช้ Gemini ผ่าน @google/genai — ตอบเป็น JSON ตาม schema แล้วตรวจซ้ำด้วย Zod */
 export class GeminiProvider implements AiProvider {
   private readonly client: GoogleGenAI;
+  private readonly logger = new Logger(GeminiProvider.name);
 
+  /** models = [รุ่นหลัก, รุ่นสำรอง...] — รุ่นหลักคนใช้เยอะ (503) จะสลับไปรุ่นถัดไป */
   constructor(
     apiKey: string,
-    private readonly model: string,
+    private readonly models: string[],
   ) {
     this.client = new GoogleGenAI({ apiKey });
   }
@@ -86,16 +90,24 @@ export class GeminiProvider implements AiProvider {
     jsonSchema: object,
     validator: ZodType<T>,
   ): Promise<T> {
-    const res = await this.client.models.generateContent({
-      model: this.model,
-      contents: [{ role: 'user', parts }],
-      config: {
-        systemInstruction: system,
-        temperature: 0,
-        responseMimeType: 'application/json',
-        responseJsonSchema: jsonSchema,
+    const res = await callWithFallback(
+      this.models,
+      (model) =>
+        this.client.models.generateContent({
+          model,
+          contents: [{ role: 'user', parts }],
+          config: {
+            systemInstruction: system,
+            temperature: 0,
+            responseMimeType: 'application/json',
+            responseJsonSchema: jsonSchema,
+          },
+        }),
+      {
+        onRetry: (model, attempt, err) =>
+          this.logger.warn(`${model} attempt ${attempt + 1} failed, retrying: ${String((err as Error)?.message ?? err).slice(0, 120)}`),
       },
-    });
+    );
     const raw = res.text;
     if (!raw) throw new Error('AI returned an empty response');
     return validator.parse(JSON.parse(raw)); // ไม่ผ่าน schema = throw ไม่เขียนลงฐานข้อมูล

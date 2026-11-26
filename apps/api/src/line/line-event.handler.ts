@@ -6,6 +6,7 @@ import { quickParse } from '../finance/quick-parser';
 import { formatSatang } from '../finance/money';
 import { draftsFromAi, TxDraft } from '../finance/from-ai';
 import { AiService, isQuotaError } from '../ai/ai.service';
+import { isTransientError } from '../ai/retry';
 
 const WELCOME =
   'สวัสดี! ค้านจดช่วยจดรายรับรายจ่ายให้\n' +
@@ -93,7 +94,9 @@ export class LineEventHandler {
       this.logger.error(`AI parse failed: ${(err as Error)?.message ?? err}`);
       const reply = isQuotaError(err)
         ? `วันนี้ AI ใช้ครบโควตาแล้ว ${hint}`
-        : `ตอนนี้ AI ขัดข้อง ${hint}`;
+        : isTransientError(err)
+          ? 'ตอนนี้ AI มีคนใช้เยอะ ลองส่งใหม่อีกครั้งในอีกสักครู่นะ'
+          : `ตอนนี้ AI ขัดข้อง ${hint}`;
       return { reply, failed: true };
     }
   }
