@@ -23,6 +23,13 @@ describe('quickParse', () => {
     expect(quickParse('เงินเดือนเข้า 15000')?.[0].type).toBe('INCOME');
   });
 
+  it('จับคำบอกรายรับอื่นๆ', () => {
+    for (const t of ['รับเงิน 509', 'เงินเข้า 200', 'โอนเข้า 1000', 'ขายของได้ 350', 'เงินคืน 40']) {
+      expect(quickParse(t)?.[0].type).toBe('INCOME');
+    }
+    expect(quickParse('ค่าข้าว 50')?.[0].type).toBe('EXPENSE');
+  });
+
   it('คืน null เมื่อไม่แน่ใจ เพื่อส่งต่อให้ AI', () => {
     expect(quickParse('เมื่อวานใช้ไปเท่าไหร่')).toBeNull();
     expect(quickParse('')).toBeNull();

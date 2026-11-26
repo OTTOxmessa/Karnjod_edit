@@ -46,14 +46,16 @@
 - [x] สร้าง LINE Official Account + เปิด Messaging API (24 พ.ย.)
 - [x] คัดลอก `.env.example` เป็น `.env` แล้วใส่ `LINE_CHANNEL_SECRET` (ยังขาด access token — ดูบันทึก 24 พ.ย.)
 - [x] `npm install` (26 พ.ย. — ครั้งแรกเน็ตหลุด ECONNRESET, ลองใหม่ผ่าน)
-- [ ] `npm run db:up` — ย้าย port ฝั่งเครื่องเป็น **5433** เพราะ 5432 มีโปรแกรมอื่นใช้อยู่ (แก้ `docker-compose.yml`, `.env`, `.env.example` แล้ว)
+- [x] `npm run db:up` — ย้าย port ฝั่งเครื่องเป็น **5433** เพราะ 5432 มีโปรแกรมอื่นใช้อยู่ (แก้ `docker-compose.yml`, `.env`, `.env.example` แล้ว)
 - [x] ใช้ `.env` ไฟล์เดียวที่ root: เพิ่ม `apps/api/prisma.config.ts` ให้ Prisma โหลด `../../.env` เอง (แทน `package.json#prisma` ที่ถูก deprecate) และลบ `apps/api/.env` ที่ซ้ำออก
 - [x] `npx prisma migrate dev --name init` + seed หมวดหมู่ผ่าน (26 พ.ย.)
 - [x] `npm run dev:api` รันผ่าน — Nest start สำเร็จ, ต่อฐานข้อมูลได้, route `/health` และ `/line/webhook` พร้อม (26 พ.ย.)
 - [x] ngrok รันได้แล้ว — URL `https://device-overstate-kite.ngrok-free.dev` (26 พ.ย.)
 - [x] ตั้ง Webhook URL `https://device-overstate-kite.ngrok-free.dev/line/webhook` + เปิด Use webhook (26 พ.ย.)
 - [x] ทดสอบใน LINE: "กาแฟ 65" → บันทึก + หมวดอาหารและเครื่องดื่ม ✅, "สรุป" → รายจ่าย 65 บาท ✅ (26 พ.ย.)
-- [ ] ทดสอบข้อความต้อนรับของเราเอง (บล็อกแล้วเลิกบล็อก Karnjod) — ข้อความที่เห็นวันที่ 24 พ.ย. เป็น greeting อัตโนมัติของ LINE ก่อนปิด
+- [x] ทดสอบข้อความต้อนรับของเราเอง (บล็อก/เลิกบล็อก) — ขึ้น "สวัสดี! ค้านจดช่วยจด..." ✅ (26 พ.ย.)
+- [x] 🐞 แก้บั๊ก: "รับเงิน 509" ถูกบันทึกเป็นรายจ่าย → เพิ่มคำบอกรายรับ (รับเงิน, เงินเข้า, โอนเข้า, ได้รับ, ขายได้, เงินคืน ฯลฯ) + test เพิ่ม รวม 15 เคสผ่าน (26 พ.ย.)
+- [ ] รัน `npm run prisma:seed` ใหม่ (อัปเดต keyword หมวดรายได้อื่น) และลบรายการ "รับเงิน 509" ที่บันทึกผิดผ่าน `npx prisma studio`
 - [x] สร้าง repo บน GitHub และ push ครั้งแรก (24 พ.ย.)
 - [x] seed หมวดหมู่กลาง — เขียนสคริปต์แล้ว (24 พ.ย.) รันด้วย `npm run prisma:seed` หลัง migrate
 
@@ -75,7 +77,7 @@
 - [x] เปิด Webhooks แล้ว
 - [x] เตรียม repo สำหรับ GitHub: `.gitignore` (กัน `.env`, key, node_modules, build), `.gitattributes`, CI workflow — ตรวจแล้วไม่มี secret ในไฟล์ที่จะขึ้น
 - [x] push ครั้งแรกขึ้น repo https://github.com/OTTOxmessa/Karnjod (commit `75c7d6d`, 38 ไฟล์, ไม่มี `.env`)
-- [ ] เช็กว่า GitHub Actions (CI) รันผ่าน — ดูที่แท็บ Actions ของ repo
+- [x] GitHub Actions (CI) รันผ่าน (26 พ.ย.)
 - [ ] (สัปดาห์ 5) ทำหน้า Privacy Policy / Terms of Use แล้วใส่ลิงก์ในหน้าตั้งค่า Provider (ตอนนี้เว้นว่างไว้)
 
 ---
@@ -90,7 +92,7 @@
 
 **ขั้นต่อไป**
 - [x] เปลี่ยนชื่อโฟลเดอร์ `O:\in_out_come` → `O:\Karnjod` แล้ว (git และ remote ยังอยู่ครบ)
-- [x] commit การเปลี่ยนชื่อแล้ว (`81da5ea`) — ยังไม่ได้ push
+- [x] commit + push การเปลี่ยนชื่อแล้ว (`81da5ea`)
 - [ ] ชื่อเอกสาร requirement ออนไลน์ในรายการ artifact ต้องเปลี่ยนเองบน claude.ai (ข้างในแก้แล้ว)
 
 ---
@@ -107,7 +109,7 @@
 - บันทึกเรื่อง deploy: backend ต้องอยู่บน host ที่ไม่หลับ เพราะ reply token ใช้ได้ราว 1 นาที
 
 **ขั้นต่อไป**
-- [x] commit การเปลี่ยนชื่อ + เปลี่ยน stack แล้ว (`81da5ea`) — [ ] ยังไม่ได้ push
+- [x] commit + push การเปลี่ยนชื่อ + เปลี่ยน stack แล้ว (`81da5ea`)
 
 ---
 
@@ -119,7 +121,7 @@
 - `categorize.ts`: เดาหมวดจาก keyword — คำยาวสุดชนะ ("ค่าน้ำ" → ที่พักและบิล, "น้ำ" → อาหาร), ไม่ตรงใช้ "อื่นๆ"/"รายได้อื่น", หมวดของผู้ใช้เองชนะหมวดกลาง
 - บันทึกรายการจากแชทตอนนี้ใส่หมวดให้ และข้อความตอบกลับแสดงหมวด เช่น `- กาแฟ 65 บาท (อาหารและเครื่องดื่ม)`
 - unit test เพิ่มเป็น 14 เคส ผ่านทั้งหมด, `tsc` ผ่าน
-- commit ในเครื่องแล้ว (ยังไม่ได้ push)
+- commit + push แล้ว (`310cd0d`)
 
 **ยังไม่ได้ทดสอบ**
 - seed กับฐานข้อมูลจริง (ต้อง migrate ก่อน)
@@ -141,7 +143,7 @@
 3. `ngrok http 3000` (หน้าต่างที่ 2) — ถ้า URL เปลี่ยน ต้องแก้ Webhook URL ใน LINE Developers Console
 
 **ขั้นต่อไป (สัปดาห์ 2 — ใส่ AI)**
-- [ ] push commit ที่ค้างขึ้น GitHub แล้วเช็ก CI
+- [x] push ขึ้น GitHub ครบ (`cb89962`) + CI ผ่าน (26 พ.ย.)
 - [ ] เลือกผู้ให้บริการ AI + ใส่ `AI_API_KEY` ใน `.env`
 - [ ] เขียน AI provider จริงแทน `StubAiProvider` (แปลงข้อความที่ regex อ่านไม่ออก, FR-03)
 - [ ] Flex Message ยืนยัน + ปุ่มแก้ไข/ยกเลิก (FR-04)

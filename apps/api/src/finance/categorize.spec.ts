@@ -26,5 +26,6 @@ describe('guessCategory', () => {
 
   it('แยกรายรับกับรายจ่าย', () => {
     expect(name('เงินเดือนเข้า', 'INCOME')).toBe('เงินเดือน');
+    expect(name('รับเงิน', 'INCOME')).toBe('รายได้อื่น');
   });
 });
