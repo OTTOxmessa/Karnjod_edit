@@ -20,6 +20,7 @@ Karnjod/
 ├── .github/workflows/ci.yml     GitHub Actions: compile + unit test ทุก push/PR
 └── apps/
     ├── api/                     Backend — NestJS + TypeScript
+    │   ├── prisma.config.ts     ให้ Prisma อ่าน .env ไฟล์เดียวที่ root
     │   ├── prisma/
     │   │   └── schema.prisma    โครงสร้างฐานข้อมูลทั้งหมด
     │   └── src/
@@ -71,7 +72,6 @@ npm install
 
 # 2) ตั้งค่า
 copy .env.example .env        # (Windows) — macOS/Linux ใช้ cp แล้วใส่ค่า LINE_CHANNEL_SECRET / LINE_CHANNEL_ACCESS_TOKEN
-copy .env apps\api\.env       # Prisma อ่าน DATABASE_URL จากโฟลเดอร์ api
 
 # 3) เปิดฐานข้อมูลและสร้างตาราง
 npm run db:up

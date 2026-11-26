@@ -8,7 +8,7 @@
 | สัปดาห์ | เป้าหมาย | สถานะ |
 | --- | --- | --- |
 | 0 | วางหัวข้อ, requirement, โครงโปรเจกต์ | ✅ เสร็จ |
-| 1 | บอทตอบได้ + บันทึกด้วย regex (FR-01, 02) | 🟡 เขียนโค้ดแล้ว ยังไม่ได้ต่อ LINE จริง |
+| 1 | บอทตอบได้ + บันทึกด้วย regex (FR-01, 02) | ✅ ทดสอบใน LINE จริงผ่าน (26 พ.ย.) |
 | 2 | ใส่ AI: แปลงข้อความ, Flex ยืนยัน, ถามตอบ (FR-03, 04, 07, 08) | ⬜ ยังไม่เริ่ม |
 | 3 | อ่านสลิป (FR-05, 06) | ⬜ ยังไม่เริ่ม |
 | 4 | โหมดกลุ่ม + เคลียร์บิล (FR-10, 11, 12) | 🟡 อัลกอริทึมหารบิลเขียนแล้ว + test ผ่าน |
@@ -45,9 +45,15 @@
 **ขั้นต่อไป (สัปดาห์ 1)**
 - [x] สร้าง LINE Official Account + เปิด Messaging API (24 พ.ย.)
 - [x] คัดลอก `.env.example` เป็น `.env` แล้วใส่ `LINE_CHANNEL_SECRET` (ยังขาด access token — ดูบันทึก 24 พ.ย.)
-- [ ] `npm install` → `npm run db:up` → `npx prisma migrate dev --name init` (ใน `apps/api`)
-- [ ] รัน `npm run dev:api` + `ngrok http 3000` แล้วตั้ง Webhook URL เป็น `https://<ngrok>/line/webhook`
-- [ ] ทดสอบใน LINE: แอดเพื่อน, พิมพ์ "กาแฟ 65", พิมพ์ "สรุป"
+- [x] `npm install` (26 พ.ย. — ครั้งแรกเน็ตหลุด ECONNRESET, ลองใหม่ผ่าน)
+- [ ] `npm run db:up` — ย้าย port ฝั่งเครื่องเป็น **5433** เพราะ 5432 มีโปรแกรมอื่นใช้อยู่ (แก้ `docker-compose.yml`, `.env`, `.env.example` แล้ว)
+- [x] ใช้ `.env` ไฟล์เดียวที่ root: เพิ่ม `apps/api/prisma.config.ts` ให้ Prisma โหลด `../../.env` เอง (แทน `package.json#prisma` ที่ถูก deprecate) และลบ `apps/api/.env` ที่ซ้ำออก
+- [x] `npx prisma migrate dev --name init` + seed หมวดหมู่ผ่าน (26 พ.ย.)
+- [x] `npm run dev:api` รันผ่าน — Nest start สำเร็จ, ต่อฐานข้อมูลได้, route `/health` และ `/line/webhook` พร้อม (26 พ.ย.)
+- [x] ngrok รันได้แล้ว — URL `https://device-overstate-kite.ngrok-free.dev` (26 พ.ย.)
+- [x] ตั้ง Webhook URL `https://device-overstate-kite.ngrok-free.dev/line/webhook` + เปิด Use webhook (26 พ.ย.)
+- [x] ทดสอบใน LINE: "กาแฟ 65" → บันทึก + หมวดอาหารและเครื่องดื่ม ✅, "สรุป" → รายจ่าย 65 บาท ✅ (26 พ.ย.)
+- [ ] ทดสอบข้อความต้อนรับของเราเอง (บล็อกแล้วเลิกบล็อก Karnjod) — ข้อความที่เห็นวันที่ 24 พ.ย. เป็น greeting อัตโนมัติของ LINE ก่อนปิด
 - [x] สร้าง repo บน GitHub และ push ครั้งแรก (24 พ.ย.)
 - [x] seed หมวดหมู่กลาง — เขียนสคริปต์แล้ว (24 พ.ย.) รันด้วย `npm run prisma:seed` หลัง migrate
 
@@ -64,8 +70,9 @@
 - [x] สร้าง OA ให้เสร็จ
 - [x] ตั้งค่า → เปิดใช้ Messaging API (สร้าง Provider แล้ว) · Channel ID `2012770392`
 - [x] ใส่ Channel secret ใน `.env` แล้ว (ตัดสินใจใช้ secret เดิม ไม่ออกใหม่) — `.env` อยู่ใน `.gitignore`
-- [ ] ออก Channel access token (long-lived) แล้วใส่ `LINE_CHANNEL_ACCESS_TOKEN` ใน `.env`
-- [ ] ปิดข้อความตอบกลับอัตโนมัติ เปิด Webhook
+- [x] ออก Channel access token (long-lived) แล้วใส่ใน `.env` (26 พ.ย.)
+- [x] Chat ปิด, Greeting message ปิด (26 พ.ย.) — [ ] ปิด Auto-response messages
+- [x] เปิด Webhooks แล้ว
 - [x] เตรียม repo สำหรับ GitHub: `.gitignore` (กัน `.env`, key, node_modules, build), `.gitattributes`, CI workflow — ตรวจแล้วไม่มี secret ในไฟล์ที่จะขึ้น
 - [x] push ครั้งแรกขึ้น repo https://github.com/OTTOxmessa/Karnjod (commit `75c7d6d`, 38 ไฟล์, ไม่มี `.env`)
 - [ ] เช็กว่า GitHub Actions (CI) รันผ่าน — ดูที่แท็บ Actions ของ repo
@@ -116,6 +123,29 @@
 
 **ยังไม่ได้ทดสอบ**
 - seed กับฐานข้อมูลจริง (ต้อง migrate ก่อน)
+
+---
+
+### 2026-11-26 — บอทตอบใน LINE จริงได้แล้ว 🎉 (จบสัปดาห์ 1)
+
+**ทำอะไรไปแล้ว**
+- `npm install` ผ่าน (ครั้งแรกเน็ตหลุด), PostgreSQL ใน Docker ที่ port 5433, migrate + seed ผ่าน
+- ใช้ `.env` ไฟล์เดียวที่ root ผ่าน `apps/api/prisma.config.ts`
+- ใส่ Channel access token, ปิด Chat/Greeting/Auto-response, เปิด Webhooks
+- ngrok (บัญชีฟรี) → `https://device-overstate-kite.ngrok-free.dev/line/webhook`
+- ทดสอบในแชทจริง: "กาแฟ 65" → `บันทึกแล้ว - กาแฟ 65 บาท (อาหารและเครื่องดื่ม)`, "สรุป" → รายรับ 0 / รายจ่าย 65 บาท
+
+**วิธีเปิดระบบทุกครั้ง**
+1. เปิด Docker Desktop → `npm run db:up` (ที่ `O:\Karnjod`)
+2. `npm run dev:api` (หน้าต่างที่ 1)
+3. `ngrok http 3000` (หน้าต่างที่ 2) — ถ้า URL เปลี่ยน ต้องแก้ Webhook URL ใน LINE Developers Console
+
+**ขั้นต่อไป (สัปดาห์ 2 — ใส่ AI)**
+- [ ] push commit ที่ค้างขึ้น GitHub แล้วเช็ก CI
+- [ ] เลือกผู้ให้บริการ AI + ใส่ `AI_API_KEY` ใน `.env`
+- [ ] เขียน AI provider จริงแทน `StubAiProvider` (แปลงข้อความที่ regex อ่านไม่ออก, FR-03)
+- [ ] Flex Message ยืนยัน + ปุ่มแก้ไข/ยกเลิก (FR-04)
+- [ ] ถามตอบด้วย tool calling (FR-07) และสรุปเดือนพร้อมคำแนะนำ (FR-08)
 
 ---
 
