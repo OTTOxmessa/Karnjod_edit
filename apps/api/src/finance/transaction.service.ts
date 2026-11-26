@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { QuickTx } from './quick-parser';
 import { CategoryLike, guessCategory } from './categorize';
+import { TxDraft } from './from-ai';
 
 @Injectable()
 export class TransactionService {
@@ -17,7 +17,7 @@ export class TransactionService {
   }
 
   /** หมวดที่ผู้ใช้คนนี้ใช้ได้: หมวดของตัวเองมาก่อน แล้วตามด้วยหมวดกลาง */
-  private async categoriesFor(userId: string): Promise<CategoryLike[]> {
+  async categoriesFor(userId: string): Promise<CategoryLike[]> {
     const cats: (CategoryLike & { userId: string | null })[] = await this.prisma.category.findMany({
       where: { OR: [{ userId }, { userId: null }] },
     });
@@ -25,12 +25,15 @@ export class TransactionService {
   }
 
   /** บันทึกหลายรายการใน transaction เดียว: สำเร็จทั้งหมดหรือไม่บันทึกเลย */
-  async recordFromText(lineUserId: string, items: QuickTx[]) {
+  async recordFromText(lineUserId: string, items: TxDraft[]) {
     const user = await this.upsertUser(lineUserId);
     const categories = await this.categoriesFor(user.id);
     const rows = items.map((it) => ({
       ...it,
-      category: guessCategory(it.note, it.type, categories),
+      // หมวดที่ AI เลือกใช้ได้เมื่อมีจริงและประเภทตรงกัน ไม่อย่างนั้นเดาจาก keyword
+      category:
+        categories.find((c) => c.name === it.categoryName && c.type === it.type) ??
+        guessCategory(it.note, it.type, categories),
     }));
     await this.prisma.$transaction(
       rows.map((r) =>
@@ -47,6 +50,13 @@ export class TransactionService {
       ),
     );
     return rows.map((r) => ({ ...r, categoryName: r.category?.name ?? 'ไม่มีหมวด' }));
+  }
+
+  /** รายชื่อหมวดที่ส่งให้ AI เลือก */
+  async categoryOptions(lineUserId: string) {
+    const user = await this.upsertUser(lineUserId);
+    const cats = await this.categoriesFor(user.id);
+    return cats.map((c) => ({ name: c.name, type: c.type }));
   }
 
   /** ยอดรวมรายรับ/รายจ่ายของเดือนปัจจุบัน (ใช้กับปุ่ม "สรุปเดือนนี้") */

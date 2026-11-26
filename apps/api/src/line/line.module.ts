@@ -3,9 +3,10 @@ import { LineController } from './line.controller';
 import { LineService } from './line.service';
 import { LineEventHandler } from './line-event.handler';
 import { FinanceModule } from '../finance/finance.module';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
-  imports: [FinanceModule],
+  imports: [FinanceModule, AiModule],
   controllers: [LineController],
   providers: [LineService, LineEventHandler],
 })

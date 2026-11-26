@@ -1,9 +1,31 @@
-import { Module } from '@nestjs/common';
-import { AI_PROVIDER } from './ai-provider.interface';
+import { Logger, Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AI_PROVIDER, AiProvider } from './ai-provider.interface';
+import { AiService } from './ai.service';
+import { GeminiProvider } from './gemini.provider';
 import { StubAiProvider } from './stub.provider';
 
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+
 @Module({
-  providers: [{ provide: AI_PROVIDER, useClass: StubAiProvider }],
-  exports: [AI_PROVIDER],
+  providers: [
+    {
+      // มี AI_API_KEY → ใช้ Gemini, ไม่มี → ใช้ตัวสำรอง (บอทยังใช้ regex ได้)
+      provide: AI_PROVIDER,
+      inject: [ConfigService],
+      useFactory: (config: ConfigService): AiProvider => {
+        const key = config.get<string>('AI_API_KEY');
+        if (!key) {
+          new Logger('AiModule').warn('AI_API_KEY is empty — AI features are disabled');
+          return new StubAiProvider();
+        }
+        const model = config.get<string>('AI_MODEL') || DEFAULT_MODEL;
+        new Logger('AiModule').log(`Using Gemini model: ${model}`);
+        return new GeminiProvider(key, model);
+      },
+    },
+    AiService,
+  ],
+  exports: [AiService],
 })
 export class AiModule {}
