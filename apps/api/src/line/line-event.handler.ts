@@ -53,13 +53,12 @@ export class LineEventHandler {
         !items || (this.ai.enabled && !(await this.tx.regexIsConfident(userId, items)));
       if (needAi) {
         const ai = await this.parseWithAi(userId, text);
-        if ('items' in ai) {
-          items = ai.items;
-        } else if (!(ai.failed && items)) {
-          // AI ล่มแต่ regex อ่านได้ → ใช้ผล regex ไปก่อน ไม่อย่างนั้นตอบข้อความกลับ
+        if (!('items' in ai)) {
+          // AI ล่มหรืออ่านไม่ได้ → ตอบกลับ ไม่ใช้ผล regex ที่ไม่มั่นใจ (บันทึกผิดแย่กว่าให้ส่งใหม่)
           await this.line.replyText(replyToken, ai.reply);
           return;
         }
+        items = ai.items;
       }
       if (!items) return;
 
@@ -72,13 +71,13 @@ export class LineEventHandler {
     }
   }
 
-  /** รายการที่ AI แปลงได้ หรือข้อความตอบกลับ (failed = AI ล่ม/โควตาเต็ม) */
+  /** รายการที่ AI แปลงได้ หรือข้อความตอบกลับผู้ใช้ */
   private async parseWithAi(
     userId: string,
     text: string,
-  ): Promise<{ items: TxDraft[] } | { reply: string; failed: boolean }> {
+  ): Promise<{ items: TxDraft[] } | { reply: string }> {
     const hint = 'ลองพิมพ์แบบ "กาแฟ 65" นะ';
-    if (!this.ai.enabled) return { reply: `ยังอ่านข้อความนี้ไม่ออก ${hint}`, failed: true };
+    if (!this.ai.enabled) return { reply: `ยังอ่านข้อความนี้ไม่ออก ${hint}` };
 
     await this.line.showLoading(userId).catch(() => undefined); // จุดกำลังพิมพ์ระหว่างรอ AI
     try {
@@ -88,7 +87,6 @@ export class LineEventHandler {
       if (drafts.length > 0) return { items: drafts };
       return {
         reply: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${hint}`,
-        failed: false,
       };
     } catch (err) {
       this.logger.error(`AI parse failed: ${(err as Error)?.message ?? err}`);
@@ -97,7 +95,7 @@ export class LineEventHandler {
         : isTransientError(err)
           ? 'ตอนนี้ AI มีคนใช้เยอะ ลองส่งใหม่อีกครั้งในอีกสักครู่นะ'
           : `ตอนนี้ AI ขัดข้อง ${hint}`;
-      return { reply, failed: true };
+      return { reply };
     }
   }
 }
