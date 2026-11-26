@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { CategoryLike, guessCategory } from './categorize';
+import { CategoryLike, guessCategory, isConfident } from './categorize';
 import { TxDraft } from './from-ai';
 
 @Injectable()
@@ -50,6 +50,13 @@ export class TransactionService {
       ),
     );
     return rows.map((r) => ({ ...r, categoryName: r.category?.name ?? 'ไม่มีหมวด' }));
+  }
+
+  /** ผลจาก regex เชื่อได้ทุกรายการไหม — ถ้าไม่ ให้ส่งข้อความทั้งหมดให้ AI */
+  async regexIsConfident(lineUserId: string, items: TxDraft[]) {
+    const user = await this.upsertUser(lineUserId);
+    const categories = await this.categoriesFor(user.id);
+    return items.every((it) => isConfident(it.note, it.type, categories));
   }
 
   /** รายชื่อหมวดที่ส่งให้ AI เลือก */

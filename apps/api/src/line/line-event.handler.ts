@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { webhook } from '@line/bot-sdk';
 import { LineService } from './line.service';
 import { TransactionService } from '../finance/transaction.service';
@@ -16,6 +16,8 @@ const WELCOME =
 
 @Injectable()
 export class LineEventHandler {
+  private readonly logger = new Logger(LineEventHandler.name);
+
   constructor(
     private readonly line: LineService,
     private readonly tx: TransactionService,
@@ -46,14 +48,19 @@ export class LineEventHandler {
 
       // ชั้นที่ 1: regex (เร็ว ฟรี) → ชั้นที่ 2: AI เมื่อ regex อ่านไม่ออก
       let items: TxDraft[] | null = quickParse(text);
-      if (!items) {
-        const fallback = await this.parseWithAi(userId, text);
-        if (typeof fallback === 'string') {
-          await this.line.replyText(replyToken, fallback);
+      const needAi =
+        !items || (this.ai.enabled && !(await this.tx.regexIsConfident(userId, items)));
+      if (needAi) {
+        const ai = await this.parseWithAi(userId, text);
+        if ('items' in ai) {
+          items = ai.items;
+        } else if (!(ai.failed && items)) {
+          // AI ล่มแต่ regex อ่านได้ → ใช้ผล regex ไปก่อน ไม่อย่างนั้นตอบข้อความกลับ
+          await this.line.replyText(replyToken, ai.reply);
           return;
         }
-        items = fallback;
       }
+      if (!items) return;
 
       const saved = await this.tx.recordFromText(userId, items);
       const lines = saved.map(
@@ -64,24 +71,30 @@ export class LineEventHandler {
     }
   }
 
-  /** คืนรายการที่ AI แปลงได้ หรือข้อความที่จะตอบผู้ใช้เมื่อแปลงไม่ได้ */
-  private async parseWithAi(userId: string, text: string): Promise<TxDraft[] | string> {
+  /** รายการที่ AI แปลงได้ หรือข้อความตอบกลับ (failed = AI ล่ม/โควตาเต็ม) */
+  private async parseWithAi(
+    userId: string,
+    text: string,
+  ): Promise<{ items: TxDraft[] } | { reply: string; failed: boolean }> {
     const hint = 'ลองพิมพ์แบบ "กาแฟ 65" นะ';
-    if (!this.ai.enabled) return `ยังอ่านข้อความนี้ไม่ออก ${hint}`;
+    if (!this.ai.enabled) return { reply: `ยังอ่านข้อความนี้ไม่ออก ${hint}`, failed: true };
 
     await this.line.showLoading(userId).catch(() => undefined); // จุดกำลังพิมพ์ระหว่างรอ AI
     try {
       const categories = await this.tx.categoryOptions(userId);
       const result = await this.ai.parseTransactions(text, categories);
       const drafts = draftsFromAi(result);
-      if (drafts.length === 0) {
-        return result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${hint}`;
-      }
-      return drafts;
+      if (drafts.length > 0) return { items: drafts };
+      return {
+        reply: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${hint}`,
+        failed: false,
+      };
     } catch (err) {
-      return isQuotaError(err)
+      this.logger.error(`AI parse failed: ${(err as Error)?.message ?? err}`);
+      const reply = isQuotaError(err)
         ? `วันนี้ AI ใช้ครบโควตาแล้ว ${hint}`
         : `ตอนนี้ AI ขัดข้อง ${hint}`;
+      return { reply, failed: true };
     }
   }
 }

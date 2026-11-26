@@ -1,4 +1,4 @@
-import { CategoryLike, guessCategory } from './categorize';
+import { CategoryLike, guessCategory, isConfident } from './categorize';
 import { DEFAULT_CATEGORIES } from './default-categories';
 
 const cats: CategoryLike[] = DEFAULT_CATEGORIES.map((c, i) => ({ id: String(i), ...c }));
@@ -27,5 +27,20 @@ describe('guessCategory', () => {
   it('แยกรายรับกับรายจ่าย', () => {
     expect(name('เงินเดือนเข้า', 'INCOME')).toBe('เงินเดือน');
     expect(name('รับเงิน', 'INCOME')).toBe('รายได้อื่น');
+  });
+});
+
+describe('isConfident', () => {
+  const ok = (note: string, type: 'INCOME' | 'EXPENSE' = 'EXPENSE') => isConfident(note, type, cats);
+  it('ข้อความสั้นที่ตรง keyword เชื่อได้', () => {
+    expect(ok('กาแฟ')).toBe(true);
+    expect(ok('ค่ารถ')).toBe(true);
+    expect(ok('เงินเดือนเข้า', 'INCOME')).toBe(true);
+    expect(ok('รับเงิน', 'INCOME')).toBe(true);
+  });
+  it('ประโยคยาวหรือไม่เจอ keyword ให้ AI อ่าน', () => {
+    expect(ok('ได้ค่าขนมจากพ่อ')).toBe(false);
+    expect(ok('เมื่อวานไปกับแม่ไป')).toBe(false);
+    expect(ok('lunch')).toBe(false);
   });
 });

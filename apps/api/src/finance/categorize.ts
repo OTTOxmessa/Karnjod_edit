@@ -33,3 +33,25 @@ export function guessCategory<T extends CategoryLike>(
   const fallback = type === 'INCOME' ? DEFAULT_INCOME : DEFAULT_EXPENSE;
   return categories.find((c) => c.type === type && c.name === fallback);
 }
+
+/**
+ * regex เชื่อได้ไหม: ต้องเจอ keyword และข้อความต้องสั้นใกล้เคียง keyword
+ * ("กาแฟ" ✓, "เงินเดือนเข้า" ✓, "ได้ค่าขนมจากพ่อ" ✗ → ให้ AI อ่านแทน)
+ */
+export function isConfident(
+  note: string,
+  type: 'INCOME' | 'EXPENSE',
+  categories: CategoryLike[],
+  maxExtraChars = 4,
+): boolean {
+  const text = note.toLowerCase();
+  let best = 0;
+  for (const cat of categories) {
+    if (cat.type !== type) continue;
+    for (const kw of cat.keywords) {
+      const k = kw.toLowerCase();
+      if (k && text.includes(k)) best = Math.max(best, k.length);
+    }
+  }
+  return best > 0 && text.length - best <= maxExtraChars;
+}
