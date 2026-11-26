@@ -153,7 +153,9 @@
 - [x] แก้: regex เชื่อได้เฉพาะข้อความสั้นที่ตรง keyword (`isConfident`) นอกนั้นส่งให้ AI; AI ล่มแต่ regex อ่านได้ → ใช้ผล regex; พิมพ์ error ของ AI ลง console — test 20 เคสผ่าน
 - [x] สาเหตุ AI ขัดข้อง: Gemini ตอบ 503 UNAVAILABLE (รุ่นนั้นคนใช้เยอะ) — key/รุ่นถูกต้อง
 - [x] แก้: ลองใหม่อัตโนมัติเมื่อเจอ 503/500/429 แล้วสลับไปรุ่นสำรอง (`AI_FALLBACK_MODEL`, ค่าเริ่มต้น `gemini-3.7-flash`) — test 25 เคสผ่าน
-- [ ] ทดสอบในแชทอีกรอบหลังเปลี่ยนรุ่น
+- [x] ทดสอบ (26 พ.ย. 10:22): retry + fallback ทำงานถูก แต่ 3.7 และ 3.8 Flash ตอบ 503 ทั้งคู่ (ช่วงนั้น Gemini Flash คนใช้เยอะ)
+- [x] เปลี่ยนรุ่นหลักเป็น `gemini-3.1-flash-lite` (stable, คนใช้น้อยกว่า, รองรับ structured output) สำรอง `gemini-3.7-flash,gemini-3.8-flash` — `AI_FALLBACK_MODEL` ใส่หลายรุ่นได้
+- [ ] ทดสอบในแชทอีกรอบ
 - [ ] Flex Message ยืนยัน + ปุ่มแก้ไข/ยกเลิก (FR-04)
 - [ ] ถามตอบด้วย tool calling (FR-07) และสรุปเดือนพร้อมคำแนะนำ (FR-08)
 
