@@ -209,7 +209,7 @@
 - ส่งรูปสลิปจริงในแชท (AI อ่านสลิปจริงของแต่ละธนาคาร, QR ขนาดจริง)
 
 **ขั้นต่อไป**
-- [ ] หยุด backend → `npm install` (ที่ `O:\\Karnjod`, เพิ่ม sharp/jsqr) → `npx prisma migrate dev --name slip_unique_per_user` (ใน `apps/api`) → `npm run dev`
+- [ ] หยุด backend → `npm install` (ที่ `O:\Karnjod`, เพิ่ม sharp/jsqr) → `npx prisma migrate dev --name slip_unique_per_user` (ใน `apps/api`) → `npm run dev`
 - [ ] ทดสอบ: ส่งสลิปจริง → กดบันทึก; ส่งสลิปเดิมซ้ำ; ส่งรูปที่ไม่ใช่สลิป; ส่งใบเสร็จ
 - [ ] commit โฟลเดอร์ migration ใหม่ + push
 
