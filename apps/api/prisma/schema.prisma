@@ -31,19 +31,23 @@ enum GroupStatus {
 }
 
 model User {
-  id           String        @id @default(cuid())
-  lineUserId   String        @unique
-  displayName  String?
-  createdAt    DateTime      @default(now())
+  id                  String         @id @default(cuid())
+  lineUserId          String         @unique
+  displayName         String?
+  createdAt           DateTime       @default(now())
   // สิ่งที่บอทกำลังรอจากผู้ใช้ เช่น รอชื่อหมวดใหม่ (หมดอายุเองตาม pendingUntil)
-  pendingAction String?
-  pendingTxId   String?
-  pendingUntil  DateTime?
-  transactions Transaction[]
-  categories   Category[]
-  slips        Slip[]
-  budgets      Budget[]
-  memberships  GroupMember[]
+  pendingAction       String?
+  pendingTxId         String?
+  pendingUntil        DateTime?
+  transactions        Transaction[]
+  categories          Category[]
+  slips               Slip[]
+  budgets             Budget[]
+  memberships         GroupMember[]
+  paidExpenses        GroupExpense[] @relation("ExpensePayer")
+  shares              ExpenseShare[]
+  sentSettlements     Settlement[]   @relation("SettlementFrom")
+  receivedSettlements Settlement[]   @relation("SettlementTo")
 }
 
 model Category {
@@ -58,19 +62,19 @@ model Category {
 }
 
 model Transaction {
-  id           String     @id @default(cuid())
+  id           String    @id @default(cuid())
   userId       String
-  user         User       @relation(fields: [userId], references: [id])
+  user         User      @relation(fields: [userId], references: [id])
   categoryId   String?
-  category     Category?  @relation(fields: [categoryId], references: [id])
+  category     Category? @relation(fields: [categoryId], references: [id])
   type         TxType
   amountSatang Int
   note         String
-  occurredAt   DateTime   @default(now())
+  occurredAt   DateTime  @default(now())
   source       TxSource
-  slipId       String?    @unique
-  slip         Slip?      @relation(fields: [slipId], references: [id])
-  createdAt    DateTime   @default(now())
+  slipId       String?   @unique
+  slip         Slip?     @relation(fields: [slipId], references: [id])
+  createdAt    DateTime  @default(now())
 
   @@index([userId, occurredAt])
 }
@@ -101,22 +105,24 @@ model Budget {
   @@unique([userId, categoryId, month])
 }
 
+// หนึ่งกลุ่ม LINE (group หรือ room) มีได้หลายทริป แต่เปิด (OPEN) ได้ทีละทริป
 model Group {
   id          String         @id @default(cuid())
-  lineGroupId String
+  lineGroupId String // groupId หรือ roomId ของ LINE
   name        String
   status      GroupStatus    @default(OPEN)
   createdAt   DateTime       @default(now())
+  closedAt    DateTime?
   members     GroupMember[]
   expenses    GroupExpense[]
   settlements Settlement[]
 
-  @@index([lineGroupId])
+  @@index([lineGroupId, status])
 }
 
 model GroupMember {
   groupId  String
-  group    Group    @relation(fields: [groupId], references: [id])
+  group    Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   userId   String
   user     User     @relation(fields: [userId], references: [id])
   joinedAt DateTime @default(now())
@@ -127,31 +133,41 @@ model GroupMember {
 model GroupExpense {
   id           String         @id @default(cuid())
   groupId      String
-  group        Group          @relation(fields: [groupId], references: [id])
-  paidBy       String // User.id
+  group        Group          @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  paidBy       String // User.id ของคนที่จ่าย (คนที่พิมพ์บันทึก)
+  payer        User           @relation("ExpensePayer", fields: [paidBy], references: [id])
   amountSatang Int
   description  String
   createdAt    DateTime       @default(now())
   shares       ExpenseShare[]
+
+  @@index([groupId, createdAt])
 }
 
 model ExpenseShare {
   expenseId   String
-  expense     GroupExpense @relation(fields: [expenseId], references: [id])
+  expense     GroupExpense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
   userId      String
+  user        User         @relation(fields: [userId], references: [id])
   shareSatang Int
 
   @@id([expenseId, userId])
 }
 
+// ผลจากคำสั่ง "เคลียร์บิล" — paidAt มีค่าเมื่อกด "จ่ายแล้ว" (รายการที่ยังไม่จ่ายจะคำนวณใหม่ทุกครั้ง)
 model Settlement {
   id           String    @id @default(cuid())
   groupId      String
-  group        Group     @relation(fields: [groupId], references: [id])
+  group        Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
   fromUser     String
+  from         User      @relation("SettlementFrom", fields: [fromUser], references: [id])
   toUser       String
+  to           User      @relation("SettlementTo", fields: [toUser], references: [id])
   amountSatang Int
+  createdAt    DateTime  @default(now())
   paidAt       DateTime?
+
+  @@index([groupId])
 }
 
 model AiLog {

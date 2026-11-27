@@ -2,6 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { messagingApi } from '@line/bot-sdk';
 
+/** แชทกลุ่ม (group) หรือแชทหลายคน (room) */
+export type Chat = { type: 'group' | 'room'; id: string };
+
 @Injectable()
 export class LineService {
   private readonly client: messagingApi.MessagingApiClient;
@@ -34,6 +37,29 @@ export class LineService {
 
   replyText(replyToken: string, text: string) {
     return this.reply(replyToken, [{ type: 'text', text: text.slice(0, 5000) }]);
+  }
+
+  /** ชื่อที่แสดงของสมาชิกในกลุ่ม/ห้อง (ได้แม้ยังไม่ได้แอดบอทเป็นเพื่อน) — ดึงไม่ได้คืน undefined */
+  async memberName(chat: Chat, userId: string): Promise<string | undefined> {
+    try {
+      const p =
+        chat.type === 'group'
+          ? await this.client.getGroupMemberProfile(chat.id, userId)
+          : await this.client.getRoomMemberProfile(chat.id, userId);
+      return p.displayName;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** ชื่อกลุ่ม LINE (ห้องแชทหลายคนไม่มีชื่อ) */
+  async chatName(chat: Chat): Promise<string | undefined> {
+    if (chat.type !== 'group') return undefined;
+    try {
+      return (await this.client.getGroupSummary(chat.id)).groupName;
+    } catch {
+      return undefined;
+    }
   }
 
   /** แสดงจุดกำลังพิมพ์ระหว่างรอ AI (ใช้ได้เฉพาะแชท 1:1) */

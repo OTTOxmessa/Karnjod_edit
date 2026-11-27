@@ -14,6 +14,7 @@ import { chooseCategoryMessage, savedItemsMessage, slipConfirmMessage } from './
 import { SlipService } from '../slip/slip.service';
 import { parsePostback } from './postback';
 import { summaryText, thaiMonthLabel } from './summary';
+import { GroupEventHandler } from '../group/group-event.handler';
 
 const WELCOME =
   'สวัสดี! ค้านจดช่วยจดรายรับรายจ่ายให้\n' +
@@ -38,9 +39,18 @@ export class LineEventHandler {
     private readonly ai: AiService,
     private readonly tools: FinanceTools,
     private readonly slips: SlipService,
+    private readonly groups: GroupEventHandler,
   ) {}
 
   async handle(event: webhook.Event): Promise<void> {
+    // กลุ่ม LINE / แชทหลายคน → โหมดกลุ่ม (หารค่าใช้จ่าย)
+    const src = event.source;
+    if (src?.type === 'group' || src?.type === 'room') {
+      const chat = src.type === 'group' ? { type: 'group' as const, id: src.groupId } : { type: 'room' as const, id: src.roomId };
+      await this.groups.handle(event, chat, src.userId);
+      return;
+    }
+
     const userId = event.source?.type === 'user' ? event.source.userId : undefined;
     if (!userId) return;
 
