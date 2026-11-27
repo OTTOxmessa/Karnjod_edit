@@ -138,9 +138,10 @@
 - ทดสอบในแชทจริง: "กาแฟ 65" → `บันทึกแล้ว - กาแฟ 65 บาท (อาหารและเครื่องดื่ม)`, "สรุป" → รายรับ 0 / รายจ่าย 65 บาท
 
 **วิธีเปิดระบบทุกครั้ง**
-1. เปิด Docker Desktop → `npm run db:up` (ที่ `O:\Karnjod`)
-2. `npm run dev:api` (หน้าต่างที่ 1)
-3. `ngrok http 3000` (หน้าต่างที่ 2) — ถ้า URL เปลี่ยน ต้องแก้ Webhook URL ใน LINE Developers Console
+1. เปิด Docker Desktop (รอจนขึ้น Engine running)
+2. `npm run dev` ที่ `O:\Karnjod` (หน้าต่างที่ 1) — เปิดฐานข้อมูลแล้วรัน backend ให้ในคำสั่งเดียว
+3. `ngrok http 3000` (หน้าต่างที่ 2)
+- ถ้า backend ขึ้น `Can't reach database server at localhost:5433` = ลืมเปิด Docker / ฐานข้อมูล (เจอ 27 พ.ย.) — ถ้า URL เปลี่ยน ต้องแก้ Webhook URL ใน LINE Developers Console
 
 **การตัดสินใจ (26 พ.ย.):** เคยเสนอเพิ่มชั้น `+`/`-` และการถามด้วยปุ่มก่อนใส่ AI — ตัดสินใจ**ใช้แผนเดิม** ข้อความที่กฎอ่านไม่ออก/ไม่แน่ใจจะให้ AI จัดการในสัปดาห์ 2
 

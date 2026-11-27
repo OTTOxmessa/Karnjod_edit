@@ -1,8 +1,12 @@
 {
   "name": "karnjod",
   "private": true,
-  "workspaces": ["apps/api", "apps/liff"],
+  "workspaces": [
+    "apps/api",
+    "apps/liff"
+  ],
   "scripts": {
+    "dev": "npm run db:up && npm run dev:api",
     "db:up": "docker compose up -d db",
     "dev:api": "npm run start:dev -w apps/api",
     "dev:liff": "npm run dev -w apps/liff",
