@@ -12,9 +12,13 @@ export class LineService {
     });
   }
 
-  /** ตอบกลับด้วย reply token (ไม่นับโควตา push) — ใช้ได้ครั้งเดียว */
+  /** ตอบกลับด้วย reply token (ไม่นับโควตา push) — ใช้ได้ครั้งเดียว สูงสุด 5 ข้อความ */
+  reply(replyToken: string, messages: messagingApi.Message[]) {
+    return this.client.replyMessage({ replyToken, messages: messages.slice(0, 5) });
+  }
+
   replyText(replyToken: string, text: string) {
-    return this.client.replyMessage({ replyToken, messages: [{ type: 'text', text }] });
+    return this.reply(replyToken, [{ type: 'text', text: text.slice(0, 5000) }]);
   }
 
   /** แสดงจุดกำลังพิมพ์ระหว่างรอ AI (ใช้ได้เฉพาะแชท 1:1) */

@@ -2,18 +2,28 @@ import { Injectable, Logger } from '@nestjs/common';
 import { webhook } from '@line/bot-sdk';
 import { LineService } from './line.service';
 import { TransactionService } from '../finance/transaction.service';
+import { FINANCE_TOOLS, FinanceTools } from '../finance/finance-tools';
 import { quickParse } from '../finance/quick-parser';
 import { formatSatang } from '../finance/money';
 import { draftsFromAi, TxDraft } from '../finance/from-ai';
 import { AiService, isQuotaError } from '../ai/ai.service';
 import { isTransientError } from '../ai/retry';
+import { bkkMonthRange } from '../common/bkk-time';
+import { chooseCategoryMessage, savedItemsMessage } from './flex';
+import { parsePostback } from './postback';
+import { summaryText, thaiMonthLabel } from './summary';
 
 const WELCOME =
   'สวัสดี! ค้านจดช่วยจดรายรับรายจ่ายให้\n' +
   'ลองพิมพ์: กาแฟ 65\n' +
   'หรือหลายรายการ: ข้าว 50 น้ำ 15 ค่ารถ 30\n' +
   'หรือพิมพ์เป็นประโยคก็ได้: เมื่อวานกินข้าวกับแม่ไป 300\n' +
+  'ถามได้ด้วย เช่น เดือนนี้ค่ากินไปเท่าไหร่\n' +
   'พิมพ์ "สรุป" เพื่อดูยอดเดือนนี้';
+
+const HINT = 'ลองพิมพ์แบบ "กาแฟ 65" นะ';
+
+type AiOutcome = { items: TxDraft[] } | { question: true } | { reply: string };
 
 @Injectable()
 export class LineEventHandler {
@@ -23,79 +33,156 @@ export class LineEventHandler {
     private readonly line: LineService,
     private readonly tx: TransactionService,
     private readonly ai: AiService,
+    private readonly tools: FinanceTools,
   ) {}
 
   async handle(event: webhook.Event): Promise<void> {
     const userId = event.source?.type === 'user' ? event.source.userId : undefined;
+    if (!userId) return;
 
-    if (event.type === 'follow' && userId) {
+    if (event.type === 'follow') {
       await this.tx.upsertUser(userId);
       await this.line.replyText(event.replyToken, WELCOME);
       return;
     }
 
-    if (event.type === 'message' && event.message.type === 'text' && userId) {
-      const text = event.message.text.trim();
-      const replyToken = event.replyToken!;
+    if (event.type === 'postback' && event.replyToken) {
+      await this.handlePostback(userId, event.replyToken, event.postback.data);
+      return;
+    }
 
-      if (text === 'สรุป') {
-        const t = await this.tx.monthTotals(userId);
-        await this.line.replyText(
-          replyToken,
-          `เดือนนี้\nรายรับ ${formatSatang(t.incomeSatang)} บาท\nรายจ่าย ${formatSatang(t.expenseSatang)} บาท`,
-        );
-        return;
-      }
-
-      // ชั้นที่ 1: regex (เร็ว ฟรี) → ชั้นที่ 2: AI เมื่อ regex อ่านไม่ออก
-      let items: TxDraft[] | null = quickParse(text);
-      const needAi =
-        !items || (this.ai.enabled && !(await this.tx.regexIsConfident(userId, items)));
-      if (needAi) {
-        const ai = await this.parseWithAi(userId, text);
-        if (!('items' in ai)) {
-          // AI ล่มหรืออ่านไม่ได้ → ตอบกลับ ไม่ใช้ผล regex ที่ไม่มั่นใจ (บันทึกผิดแย่กว่าให้ส่งใหม่)
-          await this.line.replyText(replyToken, ai.reply);
-          return;
-        }
-        items = ai.items;
-      }
-      if (!items) return;
-
-      const saved = await this.tx.recordFromText(userId, items);
-      const lines = saved.map(
-        (i) =>
-          `${i.type === 'INCOME' ? '+' : '-'} ${i.note} ${formatSatang(i.amountSatang)} บาท (${i.categoryName})`,
-      );
-      await this.line.replyText(replyToken, `บันทึกแล้ว\n${lines.join('\n')}`);
+    if (event.type === 'message' && event.message.type === 'text' && event.replyToken) {
+      await this.handleText(userId, event.replyToken, event.message.text.trim());
     }
   }
 
-  /** รายการที่ AI แปลงได้ หรือข้อความตอบกลับผู้ใช้ */
-  private async parseWithAi(
-    userId: string,
-    text: string,
-  ): Promise<{ items: TxDraft[] } | { reply: string }> {
-    const hint = 'ลองพิมพ์แบบ "กาแฟ 65" นะ';
-    if (!this.ai.enabled) return { reply: `ยังอ่านข้อความนี้ไม่ออก ${hint}` };
+  // ---------- ข้อความ ----------
+
+  private async handleText(userId: string, replyToken: string, text: string) {
+    if (text === 'สรุป') {
+      await this.replySummary(userId, replyToken);
+      return;
+    }
+
+    // ชั้นที่ 1: regex (เร็ว ฟรี) → ชั้นที่ 2: AI เมื่อ regex อ่านไม่ออกหรือไม่มั่นใจ
+    let items: TxDraft[] | null = quickParse(text);
+    const needAi = !items || (this.ai.enabled && !(await this.tx.regexIsConfident(userId, items)));
+    if (needAi) {
+      const ai = await this.parseWithAi(userId, text);
+      if ('question' in ai) {
+        await this.line.replyText(replyToken, await this.answerQuestion(userId, text));
+        return;
+      }
+      if ('reply' in ai) {
+        // AI ล่มหรืออ่านไม่ได้ → ตอบกลับ ไม่ใช้ผล regex ที่ไม่มั่นใจ (บันทึกผิดแย่กว่าให้ส่งใหม่)
+        await this.line.replyText(replyToken, ai.reply);
+        return;
+      }
+      items = ai.items;
+    }
+    if (!items) return;
+
+    const saved = await this.tx.recordFromText(userId, items);
+    await this.line.reply(replyToken, [savedItemsMessage(saved)]);
+  }
+
+  /** รายการที่ AI แปลงได้, เป็นคำถาม, หรือข้อความตอบกลับผู้ใช้ */
+  private async parseWithAi(userId: string, text: string): Promise<AiOutcome> {
+    if (!this.ai.enabled) return { reply: `ยังอ่านข้อความนี้ไม่ออก ${HINT}` };
 
     await this.line.showLoading(userId).catch(() => undefined); // จุดกำลังพิมพ์ระหว่างรอ AI
     try {
       const categories = await this.tx.categoryOptions(userId);
       const result = await this.ai.parseTransactions(text, categories);
+      if (result.intent === 'question') return { question: true };
       const drafts = draftsFromAi(result);
       if (drafts.length > 0) return { items: drafts };
-      return {
-        reply: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${hint}`,
-      };
+      return { reply: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${HINT}` };
     } catch (err) {
-      this.logger.error(`AI parse failed: ${(err as Error)?.message ?? err}`);
-      const reply = isQuotaError(err)
-        ? `วันนี้ AI ใช้ครบโควตาแล้ว ${hint}`
-        : isTransientError(err)
-          ? 'ตอนนี้ AI มีคนใช้เยอะ ลองส่งใหม่อีกครั้งในอีกสักครู่นะ'
-          : `ตอนนี้ AI ขัดข้อง ${hint}`;
-      return { reply };
+      return { reply: this.aiErrorReply('AI parse', err) };
     }
+  }
+
+  /** ถามตอบ (FR-07): AI เลือกฟังก์ชัน → โค้ดดึงตัวเลขจริงของผู้ใช้คนนี้ → AI เรียบเรียงคำตอบ */
+  private async answerQuestion(userId: string, question: string): Promise<string> {
+    await this.line.showLoading(userId, 20).catch(() => undefined);
+    try {
+      const answer = await this.ai.answer(
+        this.tools.systemPrompt(),
+        question,
+        FINANCE_TOOLS,
+        this.tools.executorFor(userId),
+      );
+      return answer || 'ยังตอบคำถามนี้ไม่ได้ ลองถามใหม่อีกแบบนะ';
+    } catch (err) {
+      return this.aiErrorReply('AI answer', err);
+    }
+  }
+
+  /** สรุปเดือน (FR-08): ตัวเลขจากโค้ด + คำแนะนำจาก AI (ถ้า AI ล่มก็ยังได้ตัวเลข) */
+  private async replySummary(userId: string, replyToken: string) {
+    const { from, to } = bkkMonthRange();
+    const [totals, byCategory] = await Promise.all([
+      this.tx.totalsBetween(userId, from, to),
+      this.tx.breakdownBetween(userId, from, to, 'EXPENSE'),
+    ]);
+    let text = summaryText(thaiMonthLabel(), totals, byCategory);
+
+    const hasData = totals.incomeSatang > 0 || totals.expenseSatang > 0;
+    if (this.ai.enabled && hasData) {
+      await this.line.showLoading(userId).catch(() => undefined);
+      try {
+        const tip = await this.ai.summaryTip(text);
+        if (tip) text += `\n\n💡 ${tip}`;
+      } catch (err) {
+        this.logger.warn(`summary tip skipped: ${(err as Error)?.message ?? err}`);
+      }
+    }
+    await this.line.replyText(replyToken, text);
+  }
+
+  // ---------- ปุ่ม ----------
+
+  private async handlePostback(userId: string, replyToken: string, data: string) {
+    const p = parsePostback(data);
+    if (!p) return;
+
+    if (p.a === 'undo') {
+      const done = await this.tx.undo(userId, p.id);
+      await this.line.replyText(
+        replyToken,
+        done
+          ? `ยกเลิก "${done.note}" ${formatSatang(done.amountSatang)} บาท แล้ว`
+          : 'รายการนี้ถูกยกเลิกไปแล้ว',
+      );
+      return;
+    }
+
+    if (p.a === 'cat') {
+      const choices = await this.tx.categoryChoices(userId, p.id);
+      if (!choices) {
+        await this.line.replyText(replyToken, 'ไม่เจอรายการนี้แล้ว อาจถูกยกเลิกไปก่อนหน้า');
+        return;
+      }
+      await this.line.reply(replyToken, [chooseCategoryMessage(p.id, choices.note, choices.categories)]);
+      return;
+    }
+
+    if (p.a === 'setcat') {
+      const done = await this.tx.changeCategory(userId, p.id, p.c);
+      await this.line.replyText(
+        replyToken,
+        done
+          ? `เปลี่ยน "${done.note}" เป็นหมวด ${done.categoryName} แล้ว ครั้งหน้าจะจำไว้ให้`
+          : 'เปลี่ยนหมวดไม่ได้ รายการนี้อาจถูกยกเลิกไปแล้ว',
+      );
+    }
+  }
+
+  private aiErrorReply(what: string, err: unknown): string {
+    this.logger.error(`${what} failed: ${(err as Error)?.message ?? err}`);
+    if (isQuotaError(err)) return `วันนี้ AI ใช้ครบโควตาแล้ว ${HINT}`;
+    if (isTransientError(err)) return 'ตอนนี้ AI มีคนใช้เยอะ ลองส่งใหม่อีกครั้งในอีกสักครู่นะ';
+    return `ตอนนี้ AI ขัดข้อง ${HINT}`;
   }
 }

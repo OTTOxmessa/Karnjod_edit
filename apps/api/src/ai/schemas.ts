@@ -8,6 +8,8 @@ export const ParsedTxSchema = z.object({
   category: z.string(), // ต้องเป็นชื่อหนึ่งในรายการหมวดที่ส่งไปให้
 });
 export const ParseResultSchema = z.object({
+  /** record = จดรายการ, question = ถามเรื่องเงินของตัวเอง, other = อย่างอื่น */
+  intent: z.enum(['record', 'question', 'other']),
   items: z.array(ParsedTxSchema),
   needsClarification: z.string().nullable(),
 });

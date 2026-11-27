@@ -13,3 +13,8 @@ export function formatSatang(satang: number): string {
   const st = abs % 100;
   return st === 0 ? `${sign}${baht}` : `${sign}${baht}.${String(st).padStart(2, '0')}`;
 }
+
+/** สตางค์ → บาทแบบตัวเลข (ใช้ส่งให้ AI) */
+export function satangToBaht(satang: number): number {
+  return Math.round(satang) / 100;
+}

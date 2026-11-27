@@ -1,7 +1,33 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { bkkMonthRange } from '../common/bkk-time';
 import { CategoryLike, guessCategory, isConfident } from './categorize';
 import { TxDraft } from './from-ai';
+
+type TxType = 'INCOME' | 'EXPENSE';
+type Cat = CategoryLike & { userId: string | null };
+
+export type SavedTx = {
+  id: string;
+  type: TxType;
+  note: string;
+  amountSatang: number;
+  categoryName: string;
+};
+
+export type CategoryTotal = { category: string; totalSatang: number; count: number };
+
+/** ชื่อซ้ำกันได้ระหว่างหมวดของผู้ใช้กับหมวดกลาง — เก็บตัวแรก (หมวดของผู้ใช้มาก่อน) */
+function uniqueByName<T extends { name: string; type: string }>(cats: T[]): T[] {
+  const seen = new Set<string>();
+  return cats.filter((c) => {
+    const k = `${c.type}:${c.name}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
 
 @Injectable()
 export class TransactionService {
@@ -17,15 +43,29 @@ export class TransactionService {
   }
 
   /** หมวดที่ผู้ใช้คนนี้ใช้ได้: หมวดของตัวเองมาก่อน แล้วตามด้วยหมวดกลาง */
-  async categoriesFor(userId: string): Promise<CategoryLike[]> {
-    const cats: (CategoryLike & { userId: string | null })[] = await this.prisma.category.findMany({
+  async categoriesFor(userId: string): Promise<Cat[]> {
+    const cats: Cat[] = await this.prisma.category.findMany({
       where: { OR: [{ userId }, { userId: null }] },
     });
     return cats.sort((a, b) => Number(b.userId !== null) - Number(a.userId !== null));
   }
 
+  /** ผลจาก regex เชื่อได้ทุกรายการไหม — ถ้าไม่ ให้ส่งข้อความทั้งหมดให้ AI */
+  async regexIsConfident(lineUserId: string, items: TxDraft[]) {
+    const user = await this.upsertUser(lineUserId);
+    const categories = await this.categoriesFor(user.id);
+    return items.every((it) => isConfident(it.note, it.type, categories));
+  }
+
+  /** รายชื่อหมวดที่ส่งให้ AI เลือก */
+  async categoryOptions(lineUserId: string) {
+    const user = await this.upsertUser(lineUserId);
+    const cats = uniqueByName(await this.categoriesFor(user.id));
+    return cats.map((c) => ({ name: c.name, type: c.type }));
+  }
+
   /** บันทึกหลายรายการใน transaction เดียว: สำเร็จทั้งหมดหรือไม่บันทึกเลย */
-  async recordFromText(lineUserId: string, items: TxDraft[]) {
+  async recordFromText(lineUserId: string, items: TxDraft[]): Promise<SavedTx[]> {
     const user = await this.upsertUser(lineUserId);
     const categories = await this.categoriesFor(user.id);
     const rows = items.map((it) => ({
@@ -35,7 +75,7 @@ export class TransactionService {
         categories.find((c) => c.name === it.categoryName && c.type === it.type) ??
         guessCategory(it.note, it.type, categories),
     }));
-    await this.prisma.$transaction(
+    const created: { id: string }[] = await this.prisma.$transaction(
       rows.map((r) =>
         this.prisma.transaction.create({
           data: {
@@ -49,34 +89,138 @@ export class TransactionService {
         }),
       ),
     );
-    return rows.map((r) => ({ ...r, categoryName: r.category?.name ?? 'ไม่มีหมวด' }));
+    return rows.map((r, i) => ({
+      id: created[i].id,
+      type: r.type,
+      note: r.note,
+      amountSatang: r.amountSatang,
+      categoryName: r.category?.name ?? 'ไม่มีหมวด',
+    }));
   }
 
-  /** ผลจาก regex เชื่อได้ทุกรายการไหม — ถ้าไม่ ให้ส่งข้อความทั้งหมดให้ AI */
-  async regexIsConfident(lineUserId: string, items: TxDraft[]) {
-    const user = await this.upsertUser(lineUserId);
-    const categories = await this.categoriesFor(user.id);
-    return items.every((it) => isConfident(it.note, it.type, categories));
+  /** รายการของผู้ใช้คนนี้เท่านั้น (กันกดปุ่มของคนอื่น) */
+  private async ownTx(lineUserId: string, txId: string) {
+    return this.prisma.transaction.findFirst({
+      where: { id: txId, user: { lineUserId } },
+      include: { category: true },
+    });
   }
 
-  /** รายชื่อหมวดที่ส่งให้ AI เลือก */
-  async categoryOptions(lineUserId: string) {
-    const user = await this.upsertUser(lineUserId);
-    const cats = await this.categoriesFor(user.id);
-    return cats.map((c) => ({ name: c.name, type: c.type }));
+  /** ยกเลิกรายการ — คืน null ถ้าไม่เจอหรือไม่ใช่ของผู้ใช้ */
+  async undo(lineUserId: string, txId: string) {
+    const tx = await this.ownTx(lineUserId, txId);
+    if (!tx) return null;
+    await this.prisma.transaction.delete({ where: { id: tx.id } });
+    return { note: tx.note, amountSatang: tx.amountSatang, type: tx.type as TxType };
   }
 
-  /** ยอดรวมรายรับ/รายจ่ายของเดือนปัจจุบัน (ใช้กับปุ่ม "สรุปเดือนนี้") */
-  async monthTotals(lineUserId: string, now = new Date()) {
-    const from = new Date(now.getFullYear(), now.getMonth(), 1);
-    const to = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  /** หมวดที่เปลี่ยนไปได้ (ประเภทเดียวกับรายการ) */
+  async categoryChoices(lineUserId: string, txId: string) {
+    const tx = await this.ownTx(lineUserId, txId);
+    if (!tx) return null;
+    const cats = uniqueByName(await this.categoriesFor(tx.userId)).filter(
+      (c) => c.type === tx.type && c.id !== tx.categoryId && c.name !== tx.category?.name,
+    );
+    return { note: tx.note, categories: cats.map((c) => ({ id: c.id, name: c.name })) };
+  }
+
+  /**
+   * เปลี่ยนหมวด + จำไว้: เพิ่มโน้ตเป็น keyword ในหมวดของผู้ใช้คนนี้
+   * ครั้งหน้าพิมพ์โน้ตเดิม ระบบจะลงหมวดนี้เองโดยไม่ต้องถาม AI
+   */
+  async changeCategory(lineUserId: string, txId: string, categoryId: string) {
+    const tx = await this.ownTx(lineUserId, txId);
+    if (!tx) return null;
+    const target = (await this.categoriesFor(tx.userId)).find((c) => c.id === categoryId);
+    if (!target || target.type !== tx.type) return null;
+
+    const keyword = tx.note.trim().toLowerCase();
+    await this.prisma.$transaction(async (db: Prisma.TransactionClient) => {
+      await db.transaction.update({ where: { id: tx.id }, data: { categoryId: target.id } });
+      // เอาคำนี้ออกจากหมวดอื่นของผู้ใช้ก่อน (เคยสอนไว้แล้วเปลี่ยนใจ)
+      const others = await db.category.findMany({
+        where: { userId: tx.userId, keywords: { has: keyword }, NOT: { name: target.name, type: target.type } },
+      });
+      for (const o of others) {
+        await db.category.update({
+          where: { id: o.id },
+          data: { keywords: o.keywords.filter((k: string) => k !== keyword) },
+        });
+      }
+      const mine = await db.category.findFirst({
+        where: { userId: tx.userId, name: target.name, type: target.type },
+      });
+      if (!mine) {
+        await db.category.create({
+          data: { userId: tx.userId, name: target.name, type: target.type, keywords: [keyword] },
+        });
+      } else if (!mine.keywords.includes(keyword)) {
+        await db.category.update({ where: { id: mine.id }, data: { keywords: [...mine.keywords, keyword] } });
+      }
+    });
+    return { note: tx.note, categoryName: target.name };
+  }
+
+  /** ยอดรวมรายรับ/รายจ่ายในช่วงเวลา */
+  async totalsBetween(lineUserId: string, from: Date, to: Date) {
     const rows = await this.prisma.transaction.groupBy({
       by: ['type'],
       where: { user: { lineUserId }, occurredAt: { gte: from, lt: to } },
       _sum: { amountSatang: true },
     });
-    const get = (t: 'INCOME' | 'EXPENSE') =>
-      rows.find((r: { type: string; _sum: { amountSatang: number | null } }) => r.type === t)?._sum.amountSatang ?? 0;
+    const get = (t: TxType) =>
+      rows.find((r: { type: string }) => r.type === t)?._sum.amountSatang ?? 0;
     return { incomeSatang: get('INCOME'), expenseSatang: get('EXPENSE') };
+  }
+
+  /** ยอดแยกตามหมวด เรียงจากมากไปน้อย (หมวดชื่อเดียวกันรวมกัน) */
+  async breakdownBetween(lineUserId: string, from: Date, to: Date, type: TxType): Promise<CategoryTotal[]> {
+    const txs: { amountSatang: number; category: { name: string } | null }[] =
+      await this.prisma.transaction.findMany({
+        where: { user: { lineUserId }, type, occurredAt: { gte: from, lt: to } },
+        select: { amountSatang: true, category: { select: { name: true } } },
+      });
+    const map = new Map<string, CategoryTotal>();
+    for (const t of txs) {
+      const name = t.category?.name ?? 'ไม่มีหมวด';
+      const cur = map.get(name) ?? { category: name, totalSatang: 0, count: 0 };
+      cur.totalSatang += t.amountSatang;
+      cur.count += 1;
+      map.set(name, cur);
+    }
+    return [...map.values()].sort((a, b) => b.totalSatang - a.totalSatang);
+  }
+
+  /** รายการล่าสุดในช่วงเวลา (ใหม่สุดก่อน) */
+  async listBetween(
+    lineUserId: string,
+    from: Date,
+    to: Date,
+    opts: { category?: string; type?: TxType; limit?: number } = {},
+  ) {
+    const txs: {
+      occurredAt: Date;
+      note: string;
+      amountSatang: number;
+      type: string;
+      category: { name: string } | null;
+    }[] = await this.prisma.transaction.findMany({
+      where: {
+        user: { lineUserId },
+        occurredAt: { gte: from, lt: to },
+        ...(opts.type ? { type: opts.type } : {}),
+        ...(opts.category ? { category: { name: opts.category } } : {}),
+      },
+      orderBy: { occurredAt: 'desc' },
+      take: Math.min(Math.max(opts.limit ?? 10, 1), 20),
+      select: { occurredAt: true, note: true, amountSatang: true, type: true, category: { select: { name: true } } },
+    });
+    return txs;
+  }
+
+  /** ยอดรวมของเดือนปัจจุบันตามเวลาไทย */
+  monthTotals(lineUserId: string, now = new Date()) {
+    const { from, to } = bkkMonthRange(now);
+    return this.totalsBetween(lineUserId, from, to);
   }
 }

@@ -1,12 +1,16 @@
 import { Logger } from '@nestjs/common';
-import { GoogleGenAI } from '@google/genai';
+import { Content, GoogleGenAI, Part } from '@google/genai';
 import { ZodType } from 'zod';
-import { AiProvider, CategoryOption } from './ai-provider.interface';
+import { AiProvider, CategoryOption, ToolDef, ToolExecutor } from './ai-provider.interface';
 import { ParseResult, ParseResultSchema, SlipData, SlipSchema } from './schemas';
 import { callWithFallback } from './retry';
 
 const PARSE_SYSTEM = `คุณคือผู้ช่วยจดรายรับรายจ่ายชื่อ "ค้านจด"
 แปลงข้อความของผู้ใช้ (ภาษาใดก็ได้) เป็นรายการรายรับ/รายจ่าย
+intent:
+- record = ผู้ใช้บอกรายการที่จ่ายหรือได้รับ
+- question = ผู้ใช้ถามเรื่องเงินของตัวเอง เช่น "เดือนนี้ค่ากินเท่าไหร่" (items ต้องเป็น [] และ needsClarification เป็น null)
+- other = อย่างอื่น
 กฎ:
 - หนึ่งข้อความอาจมีหลายรายการ
 - amountBaht เป็นจำนวนเงินบาท ถ้าผู้ใช้ใช้สกุลเงินอื่นหรือไม่มีตัวเลขชัดเจน ให้ items เป็น [] แล้วถามกลับใน needsClarification
@@ -40,6 +44,7 @@ export class GeminiProvider implements AiProvider {
     const schema = {
       type: 'object',
       properties: {
+        intent: { type: 'string', enum: ['record', 'question', 'other'] },
         items: {
           type: 'array',
           items: {
@@ -55,7 +60,7 @@ export class GeminiProvider implements AiProvider {
         },
         needsClarification: { type: ['string', 'null'] },
       },
-      required: ['items', 'needsClarification'],
+      required: ['intent', 'items', 'needsClarification'],
     };
     return this.generateJson(
       `${PARSE_SYSTEM}\n\nหมวดที่ใช้ได้:\n${catList}`,
@@ -84,29 +89,86 @@ export class GeminiProvider implements AiProvider {
     );
   }
 
+  /** ถามตอบด้วย tool calling: AI เลือกฟังก์ชัน → โค้ดเรารันจริง → ส่งผลกลับ → AI เรียบเรียงคำตอบ */
+  async answerWithTools(
+    system: string,
+    question: string,
+    tools: ToolDef[],
+    execute: ToolExecutor,
+  ): Promise<string> {
+    const contents: Content[] = [{ role: 'user', parts: [{ text: question }] }];
+    const functionDeclarations = tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      parametersJsonSchema: t.parameters,
+    }));
+    for (let turn = 0; turn < 4; turn++) {
+      const res = await this.generate((model) =>
+        this.client.models.generateContent({
+          model,
+          contents,
+          config: { systemInstruction: system, temperature: 0, tools: [{ functionDeclarations }] },
+        }),
+      );
+      const calls = res.functionCalls ?? [];
+      if (calls.length === 0) return (res.text ?? '').trim();
+
+      const modelTurn = res.candidates?.[0]?.content;
+      if (modelTurn) contents.push(modelTurn); // ต้องส่งกลับทั้งก้อน (มี thought signature)
+      const responses: Part[] = [];
+      for (const call of calls) {
+        let result: unknown;
+        try {
+          result = await execute(call.name ?? '', call.args ?? {});
+        } catch (e) {
+          result = { error: String((e as Error)?.message ?? e) };
+        }
+        responses.push({ functionResponse: { id: call.id, name: call.name, response: { result } } });
+      }
+      contents.push({ role: 'user', parts: responses });
+    }
+    throw new Error('AI used too many tool calls');
+  }
+
+  /** ข้อความธรรมดา (เช่น คำแนะนำท้ายสรุปเดือน) */
+  async writeText(system: string, prompt: string): Promise<string> {
+    const res = await this.generate((model) =>
+      this.client.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        config: { systemInstruction: system, temperature: 0.4 },
+      }),
+    );
+    return (res.text ?? '').trim();
+  }
+
+  /** เรียก Gemini พร้อมลองใหม่/สลับรุ่นเมื่อเจอ error ชั่วคราว */
+  private generate<R>(call: (model: string) => Promise<R>): Promise<R> {
+    return callWithFallback(this.models, call, {
+      onRetry: (model, attempt, err) =>
+        this.logger.warn(
+          `${model} attempt ${attempt + 1} failed, retrying: ${String((err as Error)?.message ?? err).slice(0, 120)}`,
+        ),
+    });
+  }
+
   private async generateJson<T>(
     system: string,
     parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[],
     jsonSchema: object,
     validator: ZodType<T>,
   ): Promise<T> {
-    const res = await callWithFallback(
-      this.models,
-      (model) =>
-        this.client.models.generateContent({
-          model,
-          contents: [{ role: 'user', parts }],
-          config: {
-            systemInstruction: system,
-            temperature: 0,
-            responseMimeType: 'application/json',
-            responseJsonSchema: jsonSchema,
-          },
-        }),
-      {
-        onRetry: (model, attempt, err) =>
-          this.logger.warn(`${model} attempt ${attempt + 1} failed, retrying: ${String((err as Error)?.message ?? err).slice(0, 120)}`),
-      },
+    const res = await this.generate((model) =>
+      this.client.models.generateContent({
+        model,
+        contents: [{ role: 'user', parts }],
+        config: {
+          systemInstruction: system,
+          temperature: 0,
+          responseMimeType: 'application/json',
+          responseJsonSchema: jsonSchema,
+        },
+      }),
     );
     const raw = res.text;
     if (!raw) throw new Error('AI returned an empty response');
