@@ -105,3 +105,72 @@ export function chooseCategoryMessage(
     },
   };
 }
+
+export type SlipCard = {
+  slipId: string;
+  type: 'INCOME' | 'EXPENSE';
+  amountSatang: number;
+  occurredAt: Date;
+  note: string;
+  categoryName: string;
+  bank: string | null;
+  datetimeFromSlip: boolean;
+  possibleDuplicate: boolean;
+};
+
+const thaiDateTime = (d: Date) =>
+  new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(d);
+
+/** การ์ดให้ตรวจสลิปก่อนบันทึก (FR-05) */
+export function slipConfirmMessage(s: SlipCard): messagingApi.FlexMessage {
+  const income = s.type === 'INCOME';
+  const row = (label: string, value: string): messagingApi.FlexBox => ({
+    type: 'box',
+    layout: 'baseline',
+    spacing: 'sm',
+    contents: [
+      { type: 'text', text: label, size: 'sm', color: GREY, flex: 2 },
+      { type: 'text', text: clip(value, 60), size: 'sm', wrap: true, flex: 5 },
+    ],
+  });
+  const body: messagingApi.FlexComponent[] = [
+    { type: 'text', text: 'อ่านสลิปแล้ว ตรวจก่อนบันทึก', size: 'xs', weight: 'bold', color: GREY },
+    { type: 'text', text: `${income ? '+' : '-'}${formatSatang(s.amountSatang)} บาท`, size: 'xl', weight: 'bold', color: income ? GREEN : RED },
+    { type: 'text', text: clip(s.note, 60), weight: 'bold', wrap: true },
+    row('เวลา', s.datetimeFromSlip ? thaiDateTime(s.occurredAt) : `${thaiDateTime(s.occurredAt)} (อ่านจากสลิปไม่ได้)`),
+    row('หมวด', s.categoryName),
+  ];
+  if (s.bank) body.push(row('ธนาคาร', s.bank));
+  if (s.possibleDuplicate) {
+    body.push({ type: 'text', text: '⚠️ มีรายการจากสลิปยอดเท่ากันในเวลาใกล้กันแล้ว อาจซ้ำ', size: 'xs', color: RED, wrap: true });
+  }
+  return {
+    type: 'flex',
+    altText: clip(`สลิป ${formatSatang(s.amountSatang)} บาท — กดบันทึกเพื่อยืนยัน`, 400),
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: body },
+      footer: {
+        type: 'box',
+        layout: 'horizontal',
+        spacing: 'sm',
+        contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            height: 'sm',
+            color: GREEN,
+            action: { type: 'postback', label: 'บันทึก', data: encodePostback({ a: 'slipok', id: s.slipId }), displayText: 'บันทึกสลิปนี้' },
+          },
+          {
+            type: 'button',
+            style: 'secondary',
+            height: 'sm',
+            action: { type: 'postback', label: 'ไม่บันทึก', data: encodePostback({ a: 'slipno', id: s.slipId }), displayText: 'ไม่บันทึกสลิปนี้' },
+          },
+        ],
+      },
+    },
+  };
+}

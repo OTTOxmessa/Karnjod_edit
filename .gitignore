@@ -7,6 +7,9 @@
 service-account*.json
 gcp-key*.json
 
+# ===== รูปสลิปของผู้ใช้ (ข้อมูลส่วนตัว) =====
+storage/
+
 # ===== ของที่สร้างใหม่ได้เอง =====
 node_modules/
 dist/

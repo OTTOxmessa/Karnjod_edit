@@ -14,7 +14,7 @@ export type ToolExecutor = (name: string, args: Record<string, unknown>) => Prom
  */
 export interface AiProvider {
   parseTransactions(text: string, categories: CategoryOption[]): Promise<ParseResult>;
-  readSlip(image: Buffer, mimeType: string): Promise<SlipData>;
+  readSlip(image: Buffer, mimeType: string, categories: CategoryOption[]): Promise<SlipData>;
   answerWithTools(system: string, question: string, tools: ToolDef[], execute: ToolExecutor): Promise<string>;
   writeText(system: string, prompt: string): Promise<string>;
 }

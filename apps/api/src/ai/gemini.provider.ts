@@ -19,11 +19,16 @@ intent:
 - ถ้าข้อความไม่ใช่เรื่องรายรับรายจ่าย ให้ items เป็น [] และ needsClarification อธิบายสั้นๆ ว่าพิมพ์อย่างไร
 - ห้ามเดายอดเงินเอง`;
 
-const SLIP_SYSTEM = `อ่านรูปสลิปโอนเงินหรือใบเสร็จ แล้วตอบเป็น JSON
-- amountBaht: ยอดเงินรวมเป็นบาท
-- datetime: วันเวลาแบบ ISO 8601 ถ้าอ่านได้ ไม่ได้ให้ null
-- receiverName: ชื่อผู้รับเงินหรือร้านค้า ไม่ได้ให้ null
-- bank: ชื่อธนาคารหรือแอปที่ออกสลิป ไม่ได้ให้ null`;
+const SLIP_SYSTEM = `อ่านรูปที่ผู้ใช้ส่งมา แล้วตอบเป็น JSON
+- kind: transfer_slip = สลิปโอนเงิน/จ่ายเงินจากแอปธนาคาร, receipt = ใบเสร็จร้านค้า, other = รูปอื่น
+- type: EXPENSE เมื่อผู้ใช้จ่ายหรือโอนออก (ปกติของสลิปและใบเสร็จ), INCOME เมื่อรูปบอกชัดว่าเป็นเงินเข้า
+- amountBaht: ยอดเงินรวมเป็นบาท ถ้าไม่ใช่สลิป/ใบเสร็จหรืออ่านไม่ได้ให้ null
+- datetime: วันเวลาตามที่พิมพ์บนสลิป แปลงเป็น ISO 8601 ปี ค.ศ. พร้อม +07:00 (สลิปไทยมักเป็นปี พ.ศ. เช่น 69 = 2026) อ่านไม่ได้ให้ null
+- receiverName: ชื่อผู้รับเงินหรือชื่อร้าน ไม่มีให้ null
+- bank: ธนาคารหรือแอปที่ออกสลิป ไม่มีให้ null
+- note: คำอธิบายสั้นภาษาไทย เช่น "โอนให้ ร้านป้าแดง" หรือ "ใบเสร็จ 7-Eleven"
+- category: เลือกจากรายการหมวดที่ให้เท่านั้น และต้องตรงกับ type
+- ห้ามเดาตัวเลขที่ไม่เห็นในรูป`;
 
 /** ใช้ Gemini ผ่าน @google/genai — ตอบเป็น JSON ตาม schema แล้วตรวจซ้ำด้วย Zod */
 export class GeminiProvider implements AiProvider {
@@ -70,19 +75,26 @@ export class GeminiProvider implements AiProvider {
     );
   }
 
-  async readSlip(image: Buffer, mimeType: string): Promise<SlipData> {
+  async readSlip(image: Buffer, mimeType: string, categories: CategoryOption[]): Promise<SlipData> {
+    const names = [...new Set(categories.map((c) => c.name))];
+    const catList = categories.map((c) => `- ${c.name} (${c.type})`).join('\n');
+    const nullable = (type: string) => ({ type: [type, 'null'] });
     const schema = {
       type: 'object',
       properties: {
-        amountBaht: { type: 'number' },
-        datetime: { type: ['string', 'null'] },
-        receiverName: { type: ['string', 'null'] },
-        bank: { type: ['string', 'null'] },
+        kind: { type: 'string', enum: ['transfer_slip', 'receipt', 'other'] },
+        type: { type: 'string', enum: ['INCOME', 'EXPENSE'] },
+        amountBaht: nullable('number'),
+        datetime: nullable('string'),
+        receiverName: nullable('string'),
+        bank: nullable('string'),
+        note: { type: 'string' },
+        category: { type: 'string', enum: names },
       },
-      required: ['amountBaht', 'datetime', 'receiverName', 'bank'],
+      required: ['kind', 'type', 'amountBaht', 'datetime', 'receiverName', 'bank', 'note', 'category'],
     };
     return this.generateJson(
-      SLIP_SYSTEM,
+      `${SLIP_SYSTEM}\n\nหมวดที่ใช้ได้:\n${catList}`,
       [{ inlineData: { mimeType, data: image.toString('base64') } }],
       schema,
       SlipSchema,

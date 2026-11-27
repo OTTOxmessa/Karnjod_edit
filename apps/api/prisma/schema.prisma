@@ -80,11 +80,13 @@ model Slip {
   userId      String
   user        User         @relation(fields: [userId], references: [id])
   imageKey    String
-  transRef    String?      @unique // เลขอ้างอิงจาก QR บนสลิป ใช้กันบันทึกซ้ำ
+  transRef    String? // ข้อความใน QR บนสลิป ใช้กันบันทึกซ้ำ (ไม่ซ้ำต่อผู้ใช้)
   rawAiJson   Json?
   status      SlipStatus   @default(PENDING)
   createdAt   DateTime     @default(now())
   transaction Transaction?
+
+  @@unique([userId, transRef])
 }
 
 model Budget {

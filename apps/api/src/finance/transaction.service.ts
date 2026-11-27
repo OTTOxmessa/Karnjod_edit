@@ -110,7 +110,11 @@ export class TransactionService {
   async undo(lineUserId: string, txId: string) {
     const tx = await this.ownTx(lineUserId, txId);
     if (!tx) return null;
-    await this.prisma.transaction.delete({ where: { id: tx.id } });
+    await this.prisma.$transaction(async (db: Prisma.TransactionClient) => {
+      await db.transaction.delete({ where: { id: tx.id } });
+      // รายการจากสลิป: ปลดสลิปให้ส่งรูปเดิมมาใหม่ได้ ไม่ถูกมองว่าซ้ำ
+      if (tx.slipId) await db.slip.update({ where: { id: tx.slipId }, data: { status: 'REJECTED' } });
+    });
     return { note: tx.note, amountSatang: tx.amountSatang, type: tx.type as TxType };
   }
 

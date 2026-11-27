@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AI_PROVIDER, AiProvider, CategoryOption, ToolDef, ToolExecutor } from './ai-provider.interface';
-import { ParseResult } from './schemas';
+import { ParseResult, SlipData } from './schemas';
 import { StubAiProvider } from './stub.provider';
 
 const TIP_SYSTEM = `คุณคือ "ค้านจด" ผู้ช่วยการเงินที่เป็นกันเอง
@@ -25,6 +25,12 @@ export class AiService {
 
   parseTransactions(text: string, categories: CategoryOption[]): Promise<ParseResult> {
     return this.logged('parse', text, () => this.provider.parseTransactions(text, categories));
+  }
+
+  readSlip(image: Buffer, mimeType: string, categories: CategoryOption[]): Promise<SlipData> {
+    return this.logged('slip', `image ${image.length} bytes`, () =>
+      this.provider.readSlip(image, mimeType, categories),
+    );
   }
 
   answer(system: string, question: string, tools: ToolDef[], execute: ToolExecutor): Promise<string> {

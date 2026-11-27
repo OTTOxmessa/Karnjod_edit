@@ -10,7 +10,8 @@ import { validateCategoryName } from '../finance/category-name';
 import { AiService, isQuotaError } from '../ai/ai.service';
 import { isTransientError } from '../ai/retry';
 import { bkkMonthRange } from '../common/bkk-time';
-import { chooseCategoryMessage, savedItemsMessage } from './flex';
+import { chooseCategoryMessage, savedItemsMessage, slipConfirmMessage } from './flex';
+import { SlipService } from '../slip/slip.service';
 import { parsePostback } from './postback';
 import { summaryText, thaiMonthLabel } from './summary';
 
@@ -19,6 +20,7 @@ const WELCOME =
   'ลองพิมพ์: กาแฟ 65\n' +
   'หรือหลายรายการ: ข้าว 50 น้ำ 15 ค่ารถ 30\n' +
   'หรือพิมพ์เป็นประโยคก็ได้: เมื่อวานกินข้าวกับแม่ไป 300\n' +
+  'ส่งรูปสลิปโอนเงินหรือใบเสร็จมาก็ได้\n' +
   'ถามได้ด้วย เช่น เดือนนี้ค่ากินไปเท่าไหร่\n' +
   'พิมพ์ "สรุป" เพื่อดูยอดเดือนนี้';
 
@@ -35,6 +37,7 @@ export class LineEventHandler {
     private readonly tx: TransactionService,
     private readonly ai: AiService,
     private readonly tools: FinanceTools,
+    private readonly slips: SlipService,
   ) {}
 
   async handle(event: webhook.Event): Promise<void> {
@@ -54,6 +57,43 @@ export class LineEventHandler {
 
     if (event.type === 'message' && event.message.type === 'text' && event.replyToken) {
       await this.handleText(userId, event.replyToken, event.message.text.trim());
+      return;
+    }
+
+    if (event.type === 'message' && event.message.type === 'image' && event.replyToken) {
+      await this.handleImage(userId, event.replyToken, event.message.id);
+    }
+  }
+
+  // ---------- รูปสลิป (FR-05, FR-06) ----------
+
+  private async handleImage(userId: string, replyToken: string, messageId: string) {
+    if (!this.ai.enabled) {
+      await this.line.replyText(replyToken, 'ตอนนี้ยังอ่านรูปไม่ได้ (ยังไม่ได้ตั้งค่า AI)');
+      return;
+    }
+    await this.line.showLoading(userId, 20).catch(() => undefined);
+    try {
+      const image = await this.line.getContent(messageId);
+      const r = await this.slips.receive(userId, image);
+      if (r.kind === 'duplicate') {
+        await this.line.replyText(
+          replyToken,
+          `สลิปนี้บันทึกไปแล้ว: "${r.note}" ${formatSatang(r.amountSatang)} บาท ไม่บันทึกซ้ำนะ`,
+        );
+        return;
+      }
+      if (r.kind === 'rejected') {
+        await this.line.replyText(replyToken, r.reason);
+        return;
+      }
+      await this.line.reply(replyToken, [slipConfirmMessage(r.slip)]);
+    } catch (err) {
+      if ((err as Error)?.message === 'image too large') {
+        await this.line.replyText(replyToken, 'รูปใหญ่เกิน 10 MB ลองส่งใหม่อีกครั้งนะ');
+        return;
+      }
+      await this.line.replyText(replyToken, this.aiErrorReply('slip', err));
     }
   }
 
@@ -203,6 +243,22 @@ export class LineEventHandler {
         return;
       }
       await this.line.reply(replyToken, [chooseCategoryMessage(p.id, choices.note, choices.categories)]);
+      return;
+    }
+
+    if (p.a === 'slipok') {
+      const saved = await this.slips.confirm(userId, p.id);
+      if (!saved) {
+        await this.line.replyText(replyToken, 'สลิปนี้ถูกจัดการไปแล้ว');
+        return;
+      }
+      await this.line.reply(replyToken, [savedItemsMessage([saved])]);
+      return;
+    }
+
+    if (p.a === 'slipno') {
+      const done = await this.slips.reject(userId, p.id);
+      await this.line.replyText(replyToken, done ? 'โอเค ไม่บันทึกสลิปนี้' : 'สลิปนี้ถูกจัดการไปแล้ว');
       return;
     }
 

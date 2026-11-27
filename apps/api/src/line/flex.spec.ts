@@ -1,4 +1,4 @@
-import { chooseCategoryMessage, savedItemsMessage, SavedItem } from './flex';
+import { chooseCategoryMessage, savedItemsMessage, SavedItem, slipConfirmMessage } from './flex';
 import { parsePostback } from './postback';
 
 const item = (n: number, type: 'INCOME' | 'EXPENSE' = 'EXPENSE'): SavedItem => ({
@@ -44,5 +44,26 @@ describe('flex messages', () => {
     expect(parsePostback('a=undo')).toBeNull();
     expect(parsePostback('a=setcat&id=1')).toBeNull();
     expect(parsePostback('a=newcat&id=tx9')).toEqual({ a: 'newcat', id: 'tx9' });
+  });
+
+  it('การ์ดสลิปมีปุ่มบันทึก/ไม่บันทึก และเตือนเมื่ออาจซ้ำ', () => {
+    const card = {
+      slipId: 's1',
+      type: 'EXPENSE' as const,
+      amountSatang: 25050,
+      occurredAt: new Date('2026-11-27T02:31:00Z'),
+      note: 'โอนให้ ร้านป้าแดง',
+      categoryName: 'อาหารและเครื่องดื่ม',
+      bank: 'KBank',
+      datetimeFromSlip: true,
+      possibleDuplicate: true,
+    };
+    const json = JSON.stringify(slipConfirmMessage(card));
+    expect(json).toContain('-250.50 บาท');
+    expect(json).toContain('09:31');
+    expect(json).toContain('อาจซ้ำ');
+    const datas = [...json.matchAll(/"data":"([^"]+)"/g)].map((x) => parsePostback(x[1]));
+    expect(datas).toEqual([{ a: 'slipok', id: 's1' }, { a: 'slipno', id: 's1' }]);
+    expect(JSON.stringify(slipConfirmMessage({ ...card, possibleDuplicate: false }))).not.toContain('อาจซ้ำ');
   });
 });
