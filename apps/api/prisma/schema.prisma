@@ -35,6 +35,10 @@ model User {
   lineUserId   String        @unique
   displayName  String?
   createdAt    DateTime      @default(now())
+  // สิ่งที่บอทกำลังรอจากผู้ใช้ เช่น รอชื่อหมวดใหม่ (หมดอายุเองตาม pendingUntil)
+  pendingAction String?
+  pendingTxId   String?
+  pendingUntil  DateTime?
   transactions Transaction[]
   categories   Category[]
   slips        Slip[]

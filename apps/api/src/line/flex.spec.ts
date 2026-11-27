@@ -30,6 +30,9 @@ describe('flex messages', () => {
     const cats = Array.from({ length: 15 }, (_, i) => ({ id: `c${i}`, name: `หมวดที่ชื่อยาวมากๆๆๆๆๆๆ ${i}` }));
     const m = chooseCategoryMessage('tx1', 'กาแฟ', cats);
     expect(m.quickReply!.items!).toHaveLength(13);
+    const last = m.quickReply!.items!.at(-1)!.action as { label: string; data: string };
+    expect(last.label).toBe('➕ สร้างหมวดใหม่');
+    expect(parsePostback(last.data)).toEqual({ a: 'newcat', id: 'tx1' });
     for (const q of m.quickReply!.items!) {
       expect((q.action as { label: string }).label.length).toBeLessThanOrEqual(20);
     }
@@ -40,5 +43,6 @@ describe('flex messages', () => {
     expect(parsePostback('a=drop&id=1')).toBeNull();
     expect(parsePostback('a=undo')).toBeNull();
     expect(parsePostback('a=setcat&id=1')).toBeNull();
+    expect(parsePostback('a=newcat&id=tx9')).toEqual({ a: 'newcat', id: 'tx9' });
   });
 });

@@ -71,7 +71,7 @@ export function savedItemsMessage(items: SavedItem[]): messagingApi.FlexMessage 
   };
 }
 
-/** ปุ่มเลือกหมวดใหม่ (Quick Reply สูงสุด 13 ปุ่ม, label สูงสุด 20 ตัวอักษร) */
+/** ปุ่มเลือกหมวดใหม่ (Quick Reply สูงสุด 13 ปุ่ม = หมวด 12 + ปุ่มสร้างหมวดใหม่, label สูงสุด 20 ตัวอักษร) */
 export function chooseCategoryMessage(
   txId: string,
   note: string,
@@ -81,15 +81,27 @@ export function chooseCategoryMessage(
     type: 'text',
     text: `เลือกหมวดใหม่ให้ "${clip(note, 40)}"`,
     quickReply: {
-      items: categories.slice(0, 13).map((c) => ({
-        type: 'action',
-        action: {
-          type: 'postback',
-          label: clip(c.name, 20),
-          data: encodePostback({ a: 'setcat', id: txId, c: c.id }),
-          displayText: c.name,
+      items: [
+        ...categories.slice(0, 12).map((c) => ({
+          type: 'action' as const,
+          action: {
+            type: 'postback' as const,
+            label: clip(c.name, 20),
+            data: encodePostback({ a: 'setcat', id: txId, c: c.id }),
+            displayText: c.name,
+          },
+        })),
+        {
+          // ปุ่มสุดท้ายเสมอ: ไม่มีหมวดที่ต้องการ → พิมพ์ชื่อเอง
+          type: 'action' as const,
+          action: {
+            type: 'postback' as const,
+            label: '➕ สร้างหมวดใหม่',
+            data: encodePostback({ a: 'newcat', id: txId }),
+            displayText: 'สร้างหมวดใหม่',
+          },
         },
-      })),
+      ],
     },
   };
 }

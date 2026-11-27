@@ -6,6 +6,7 @@ import { FINANCE_TOOLS, FinanceTools } from '../finance/finance-tools';
 import { quickParse } from '../finance/quick-parser';
 import { formatSatang } from '../finance/money';
 import { draftsFromAi, TxDraft } from '../finance/from-ai';
+import { validateCategoryName } from '../finance/category-name';
 import { AiService, isQuotaError } from '../ai/ai.service';
 import { isTransientError } from '../ai/retry';
 import { bkkMonthRange } from '../common/bkk-time';
@@ -64,6 +65,9 @@ export class LineEventHandler {
       return;
     }
 
+    // บอทกำลังรอชื่อหมวดใหม่อยู่ไหม
+    if (await this.handlePendingCategory(userId, replyToken, text)) return;
+
     // ชั้นที่ 1: regex (เร็ว ฟรี) → ชั้นที่ 2: AI เมื่อ regex อ่านไม่ออกหรือไม่มั่นใจ
     let items: TxDraft[] | null = quickParse(text);
     const needAi = !items || (this.ai.enabled && !(await this.tx.regexIsConfident(userId, items)));
@@ -84,6 +88,40 @@ export class LineEventHandler {
 
     const saved = await this.tx.recordFromText(userId, items);
     await this.line.reply(replyToken, [savedItemsMessage(saved)]);
+  }
+
+  /**
+   * ถ้าผู้ใช้เพิ่งกด "สร้างหมวดใหม่" ข้อความถัดไปคือชื่อหมวด — คืน true เมื่อจัดการแล้ว
+   * ถ้าข้อความดูเป็นรายการเงิน (มีตัวเลข) ถือว่าเปลี่ยนใจ ล้างสถานะแล้วบันทึกตามปกติ
+   */
+  private async handlePendingCategory(userId: string, replyToken: string, text: string): Promise<boolean> {
+    const pending = await this.tx.getPending(userId);
+    if (!pending) return false;
+
+    if (text === 'ยกเลิก') {
+      await this.tx.clearPending(userId);
+      await this.line.replyText(replyToken, 'ยกเลิกการสร้างหมวดใหม่แล้ว');
+      return true;
+    }
+    if (quickParse(text)) {
+      await this.tx.clearPending(userId);
+      return false;
+    }
+
+    const v = validateCategoryName(text);
+    if (!v.ok) {
+      await this.line.replyText(replyToken, `${v.reason} ลองพิมพ์ชื่อใหม่ หรือพิมพ์ "ยกเลิก"`);
+      return true;
+    }
+    const done = await this.tx.createCategoryAndMove(userId, pending.txId, v.name);
+    await this.tx.clearPending(userId);
+    await this.line.replyText(
+      replyToken,
+      done
+        ? `${done.created ? 'สร้างหมวด' : 'ใช้หมวดที่มีอยู่แล้ว'} "${done.categoryName}" และย้าย "${done.note}" ไปแล้ว ครั้งหน้าจะจำไว้ให้`
+        : 'ไม่เจอรายการนี้แล้ว อาจถูกยกเลิกไปก่อนหน้า',
+    );
+    return true;
   }
 
   /** รายการที่ AI แปลงได้, เป็นคำถาม, หรือข้อความตอบกลับผู้ใช้ */
@@ -165,6 +203,20 @@ export class LineEventHandler {
         return;
       }
       await this.line.reply(replyToken, [chooseCategoryMessage(p.id, choices.note, choices.categories)]);
+      return;
+    }
+
+    if (p.a === 'newcat') {
+      const choices = await this.tx.categoryChoices(userId, p.id);
+      if (!choices) {
+        await this.line.replyText(replyToken, 'ไม่เจอรายการนี้แล้ว อาจถูกยกเลิกไปก่อนหน้า');
+        return;
+      }
+      await this.tx.setPending(userId, 'newcat', p.id);
+      await this.line.replyText(
+        replyToken,
+        `พิมพ์ชื่อหมวดใหม่สำหรับ "${choices.note}" ได้เลย (ไม่เกิน 20 ตัวอักษร)\nหรือพิมพ์ "ยกเลิก"`,
+      );
       return;
     }
 

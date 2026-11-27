@@ -2,6 +2,7 @@
 export type Postback =
   | { a: 'undo'; id: string }
   | { a: 'cat'; id: string }
+  | { a: 'newcat'; id: string }
   | { a: 'setcat'; id: string; c: string };
 
 export function encodePostback(p: Postback): string {
@@ -15,7 +16,7 @@ export function parsePostback(data: string): Postback | null {
   const a = q.get('a');
   const id = q.get('id');
   if (!id) return null;
-  if (a === 'undo' || a === 'cat') return { a, id };
+  if (a === 'undo' || a === 'cat' || a === 'newcat') return { a, id };
   if (a === 'setcat') {
     const c = q.get('c');
     return c ? { a, id, c } : null;

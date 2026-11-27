@@ -161,6 +161,49 @@ export class TransactionService {
     return { note: tx.note, categoryName: target.name };
   }
 
+  // ---------- สิ่งที่บอทกำลังรอจากผู้ใช้ (เช่น ชื่อหมวดใหม่) ----------
+
+  /** ตั้งสถานะรอ หมดอายุใน ttlMinutes นาที */
+  async setPending(lineUserId: string, action: 'newcat', txId: string, ttlMinutes = 5) {
+    await this.prisma.user.update({
+      where: { lineUserId },
+      data: { pendingAction: action, pendingTxId: txId, pendingUntil: new Date(Date.now() + ttlMinutes * 60_000) },
+    });
+  }
+
+  /** สถานะรอที่ยังไม่หมดอายุ */
+  async getPending(lineUserId: string): Promise<{ action: 'newcat'; txId: string } | null> {
+    const u = await this.prisma.user.findUnique({
+      where: { lineUserId },
+      select: { pendingAction: true, pendingTxId: true, pendingUntil: true },
+    });
+    if (!u?.pendingAction || !u.pendingTxId || !u.pendingUntil || u.pendingUntil < new Date()) return null;
+    return u.pendingAction === 'newcat' ? { action: 'newcat', txId: u.pendingTxId } : null;
+  }
+
+  async clearPending(lineUserId: string) {
+    await this.prisma.user.updateMany({
+      where: { lineUserId },
+      data: { pendingAction: null, pendingTxId: null, pendingUntil: null },
+    });
+  }
+
+  /**
+   * สร้างหมวดของผู้ใช้เอง แล้วย้ายรายการไปหมวดนั้น (+ จำ keyword ผ่าน changeCategory)
+   * ถ้ามีหมวดชื่อนี้อยู่แล้ว (ของผู้ใช้หรือหมวดกลาง) ใช้ของเดิม ไม่สร้างซ้ำ
+   */
+  async createCategoryAndMove(lineUserId: string, txId: string, name: string) {
+    const tx = await this.ownTx(lineUserId, txId);
+    if (!tx) return null;
+    const type = tx.type as TxType;
+    const existing = (await this.categoriesFor(tx.userId)).find((c) => c.name === name && c.type === type);
+    const categoryId =
+      existing?.id ??
+      (await this.prisma.category.create({ data: { userId: tx.userId, name, type, keywords: [] } })).id;
+    const moved = await this.changeCategory(lineUserId, txId, categoryId);
+    return moved ? { ...moved, created: !existing } : null;
+  }
+
   /** ยอดรวมรายรับ/รายจ่ายในช่วงเวลา */
   async totalsBetween(lineUserId: string, from: Date, to: Date) {
     const rows = await this.prisma.transaction.groupBy({
