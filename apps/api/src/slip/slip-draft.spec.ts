@@ -33,6 +33,14 @@ describe('slipDraftFrom', () => {
     const r = slipDraftFrom({ ...base, datetime: '2569-11-27T09:31:00+07:00' }, now);
     expect(r.ok && r.draft.occurredAt.getTime()).toBe(now.getTime());
     expect(r.ok && r.draft.datetimeFromSlip).toBe(false);
+    expect(r.ok && r.draft.datetimeStatus).toBe('out_of_range');
+  });
+
+  it('ใบเสร็จเก่าหลายปี → out_of_range, ไม่มีวันที่ → missing', () => {
+    const old = slipDraftFrom({ ...base, datetime: '2019-12-23T14:58:00+07:00' }, now);
+    expect(old.ok && old.draft.datetimeStatus).toBe('out_of_range');
+    const none = slipDraftFrom({ ...base, datetime: null }, now);
+    expect(none.ok && none.draft.datetimeStatus).toBe('missing');
   });
 
   it('ไม่มีโน้ตจาก AI ใช้ชื่อผู้รับแทน', () => {

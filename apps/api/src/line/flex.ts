@@ -115,6 +115,7 @@ export type SlipCard = {
   categoryName: string;
   bank: string | null;
   datetimeFromSlip: boolean;
+  datetimeStatus?: 'slip' | 'missing' | 'out_of_range';
   possibleDuplicate: boolean;
 };
 
@@ -137,7 +138,14 @@ export function slipConfirmMessage(s: SlipCard): messagingApi.FlexMessage {
     { type: 'text', text: 'อ่านสลิปแล้ว ตรวจก่อนบันทึก', size: 'xs', weight: 'bold', color: GREY },
     { type: 'text', text: `${income ? '+' : '-'}${formatSatang(s.amountSatang)} บาท`, size: 'xl', weight: 'bold', color: income ? GREEN : RED },
     { type: 'text', text: clip(s.note, 60), weight: 'bold', wrap: true },
-    row('เวลา', s.datetimeFromSlip ? thaiDateTime(s.occurredAt) : `${thaiDateTime(s.occurredAt)} (อ่านจากสลิปไม่ได้)`),
+    row(
+      'เวลา',
+      s.datetimeFromSlip
+        ? thaiDateTime(s.occurredAt)
+        : s.datetimeStatus === 'out_of_range'
+          ? `${thaiDateTime(s.occurredAt)} (วันที่บนรูปเก่าเกิน 1 ปี ใช้เวลาตอนนี้แทน)`
+          : `${thaiDateTime(s.occurredAt)} (อ่านวันที่จากรูปไม่ได้ ใช้เวลาตอนนี้แทน)`,
+    ),
     row('หมวด', s.categoryName),
   ];
   if (s.bank) body.push(row('ธนาคาร', s.bank));
