@@ -64,6 +64,18 @@ describe('parseGroupMessage — ค่าใช้จ่าย', () => {
     expect(c).toMatchObject({ note: 'ค่าแท็กซี่', amountSatang: 30000, tagged: [{ userId: 'U_A' }] });
   });
 
+  it('ยอดขึ้นก่อนก็ได้: 300 กับข้าว ไม่รวมเรา', () => {
+    expect(parseGroupMessage('300 กับข้าว ไม่รวมเรา')).toEqual({
+      kind: 'expense', note: 'กับข้าว', amountSatang: 30000, splitCount: null, excludePayer: true, tagged: [],
+    });
+    expect(parseGroupMessage('1200 บาท หมูกระทะ หาร 4')).toMatchObject({ note: 'หมูกระทะ', amountSatang: 120000, splitCount: 4 });
+    expect(parseGroupMessage('150 ค่าน้ำมัน')).toMatchObject({ note: 'ค่าน้ำมัน', amountSatang: 15000 });
+  });
+
+  it.each(['7 โมงเจอกัน', '5 คนพอไหม', '2 ทุ่มนะ', '300 ข้าว 50'])('ตัวเลขที่ไม่ใช่เงิน "%s" → ไม่ตอบ', (text) => {
+    expect(parseGroupMessage(text)).toBeNull();
+  });
+
   it.each(['นัด 7 โมงนะ', 'ห้อง 302 ชั้นสอง', 'ไปกันกี่คน', '555', 'ข้าว 0'])(
     'ข้อความคุยทั่วไป "%s" → ไม่ตอบ',
     (text) => {

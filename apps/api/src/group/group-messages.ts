@@ -10,6 +10,13 @@ const MAX_ROWS = 20; // กันการ์ดยาวเกินขนา�
 
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s) || '-';
 const baht = (satang: number) => `${formatSatang(satang)} บาท`;
+const RED = '#E5484D';
+
+/** ชื่อทริปสำหรับแสดงผล — เติม "ทริป" ข้างหน้าถ้ายังไม่มี (กัน "ทริป ทริป ...") */
+export const tripLabel = (name: string) => {
+  const n = name.trim();
+  return n.startsWith('ทริป') ? n : `ทริป ${n}`;
+};
 
 export const GROUP_HELP =
   'ค้านจดช่วยหารค่าใช้จ่ายในกลุ่มนี้ 🧾\n' +
@@ -25,8 +32,8 @@ export const GROUP_HELP =
 /** การ์ดเชิญเข้าร่วมทริป (FR-10) */
 export function joinCard(tripName: string, memberCount: number, tripId: string, intro?: string): messagingApi.FlexMessage {
   const body: messagingApi.FlexComponent[] = [
-    { type: 'text', text: 'ทริป', size: 'xs', weight: 'bold', color: BLUE },
-    { type: 'text', text: clip(tripName, 40), weight: 'bold', size: 'lg', wrap: true },
+    { type: 'text', text: 'หารค่าใช้จ่าย', size: 'xs', weight: 'bold', color: BLUE },
+    { type: 'text', text: clip(tripLabel(tripName), 45), weight: 'bold', size: 'lg', wrap: true },
     {
       type: 'text',
       text: intro ?? 'กดเข้าร่วมเพื่อหารค่าใช้จ่ายในทริปนี้ คนจ่ายพิมพ์ เช่น "หมูกระทะ 1200" แล้วค้านจดหารให้',
@@ -38,7 +45,7 @@ export function joinCard(tripName: string, memberCount: number, tripId: string, 
   ];
   return {
     type: 'flex',
-    altText: `ทริป ${clip(tripName, 40)} — กดเข้าร่วมเพื่อหารค่าใช้จ่าย`,
+    altText: `${clip(tripLabel(tripName), 45)} — กดเข้าร่วมเพื่อหารค่าใช้จ่าย`,
     contents: {
       type: 'bubble',
       size: 'kilo',
@@ -111,36 +118,88 @@ export function expenseCard(r: Extract<ExpenseResult, { ok: true }>): messagingA
   };
 }
 
-/** สรุปทริป: รวมเท่าไหร่ ใครจ่ายไปเท่าไหร่ ส่วนของใครเท่าไหร่ ได้คืน/ต้องจ่ายเพิ่ม */
-export function tripSummaryText(l: TripLedger): string {
-  const lines = [
-    `🧾 ทริป ${l.trip.name}${l.trip.status === 'SETTLED' ? ' (ปิดแล้ว)' : ''}`,
-    `รวม ${baht(l.totalSatang)} · ${l.expenseCount} รายการ · สมาชิก ${l.members.length} คน`,
+/**
+ * สรุปทริป: รวมเท่าไหร่ ใครจ่ายไปเท่าไหร่ ส่วนของใครเท่าไหร่ ได้คืน/ต้องจ่าย
+ * ใช้ Flex แทนข้อความธรรมดา เพราะ LINE ทำตัวเลขอย่าง 2,166.68 ในข้อความเป็นลิงก์เบอร์โทร
+ */
+export function tripSummaryMessage(l: TripLedger): messagingApi.FlexMessage {
+  const title = `${tripLabel(l.trip.name)}${l.trip.status === 'SETTLED' ? ' (ปิดแล้ว)' : ''}`;
+  const head: messagingApi.FlexComponent[] = [
+    { type: 'text', text: 'สรุปทริป', size: 'xs', weight: 'bold', color: BLUE },
+    { type: 'text', text: clip(title, 50), weight: 'bold', size: 'lg', wrap: true },
+    { type: 'text', text: baht(l.totalSatang), size: 'xl', weight: 'bold' },
+    {
+      type: 'text',
+      text: `${l.expenseCount} รายการ · สมาชิก ${l.members.length} คน`,
+      size: 'xs',
+      color: GREY,
+    },
   ];
+
   if (l.expenseCount === 0) {
-    lines.push('', 'ยังไม่มีค่าใช้จ่าย คนที่จ่ายพิมพ์ เช่น "หมูกระทะ 1200" ได้เลย');
-    return lines.join('\n');
+    head.push({ type: 'text', text: 'ยังไม่มีค่าใช้จ่าย คนที่จ่ายพิมพ์ เช่น "หมูกระทะ 1200" ได้เลย', size: 'sm', wrap: true });
+    return { type: 'flex', altText: `${title}: ยังไม่มีค่าใช้จ่าย`, contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: head } } };
   }
-  lines.push('');
-  const shown = [...l.stats].sort((a, b) => b.balanceSatang - a.balanceSatang).slice(0, MAX_ROWS);
-  for (const s of shown) {
-    const bal =
+
+  const sorted = [...l.stats].sort((a, b) => b.balanceSatang - a.balanceSatang);
+  const rows: messagingApi.FlexComponent[] = sorted.slice(0, MAX_ROWS).flatMap((s) => {
+    const [label, color] =
       s.balanceSatang > 0
-        ? `ได้คืน ${baht(s.balanceSatang)}`
+        ? [`ได้คืน ${baht(s.balanceSatang)}`, GREEN]
         : s.balanceSatang < 0
-          ? `ต้องจ่าย ${baht(-s.balanceSatang)}`
-          : 'เคลียร์แล้ว';
-    lines.push(`• ${clip(s.member.name, 25)}: จ่ายไป ${formatSatang(s.paidSatang)} · ส่วนตัว ${formatSatang(s.shareSatang)} → ${bal}`);
+          ? [`ต้องจ่าย ${baht(-s.balanceSatang)}`, RED]
+          : ['เคลียร์แล้ว', GREY];
+    const row: messagingApi.FlexComponent = {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'xs',
+      contents: [
+        {
+          type: 'box',
+          layout: 'horizontal',
+          contents: [
+            { type: 'text', text: clip(s.member.name, 20), weight: 'bold', size: 'sm', flex: 4, wrap: true },
+            { type: 'text', text: label, size: 'sm', weight: 'bold', color, align: 'end', flex: 5, wrap: true },
+          ],
+        },
+        {
+          type: 'text',
+          text: `จ่ายไป ${formatSatang(s.paidSatang)} · ส่วนของตัวเอง ${formatSatang(s.shareSatang)}`,
+          size: 'xs',
+          color: GREY,
+          wrap: true,
+        },
+      ],
+    };
+    return [{ type: 'separator' as const, margin: 'md' as const }, row];
+  });
+  if (sorted.length > MAX_ROWS) {
+    rows.push({ type: 'text', text: `…และอีก ${sorted.length - MAX_ROWS} คน`, size: 'xs', color: GREY });
   }
-  if (l.stats.length > MAX_ROWS) lines.push(`…และอีก ${l.stats.length - MAX_ROWS} คน`);
-  lines.push('', l.outstanding.length ? 'พิมพ์ "เคลียร์บิล" เพื่อดูว่าใครต้องโอนให้ใคร' : 'ทุกคนเคลียร์กันครบแล้ว 🎉');
-  return lines.join('\n');
+  rows.push({ type: 'separator', margin: 'md' });
+  rows.push({
+    type: 'text',
+    text: l.outstanding.length ? 'พิมพ์ "เคลียร์บิล" เพื่อดูว่าใครต้องโอนให้ใคร' : 'ทุกคนเคลียร์กันครบแล้ว 🎉',
+    size: 'xs',
+    color: GREY,
+    wrap: true,
+  });
+
+  const alt = sorted
+    .filter((s) => s.balanceSatang !== 0)
+    .map((s) => `${s.member.name} ${s.balanceSatang > 0 ? 'ได้คืน' : 'ต้องจ่าย'} ${formatSatang(Math.abs(s.balanceSatang))}`)
+    .join(', ');
+  return {
+    type: 'flex',
+    altText: clip(`${title} รวม ${baht(l.totalSatang)}${alt ? ` — ${alt}` : ''}`, 400),
+    contents: { type: 'bubble', body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [...head, ...rows] } },
+  };
 }
 
 /** ผลเคลียร์บิล (FR-12): 1 แถว = 1 การโอน มีปุ่ม "จ่ายแล้ว" */
 export function settleCard(tripName: string, transfers: PlannedTransfer[]): messagingApi.Message {
   if (transfers.length === 0) {
-    return { type: 'text', text: `ทริป ${tripName}: ทุกคนเคลียร์กันครบแล้ว ไม่ต้องโอนเพิ่ม 🎉` };
+    return { type: 'text', text: `${tripLabel(tripName)}: ทุกคนเคลียร์กันครบแล้ว ไม่ต้องโอนเพิ่ม 🎉` };
   }
   const shown = transfers.slice(0, MAX_ROWS);
   const rows: messagingApi.FlexComponent[] = shown.flatMap((t, i) => {
@@ -190,7 +249,7 @@ export function settleCard(tripName: string, transfers: PlannedTransfer[]): mess
         spacing: 'md',
         contents: [
           { type: 'text', text: 'เคลียร์บิล', size: 'xs', weight: 'bold', color: BLUE },
-          { type: 'text', text: clip(tripName, 40), weight: 'bold', wrap: true },
+          { type: 'text', text: clip(tripLabel(tripName), 45), weight: 'bold', wrap: true },
           { type: 'text', text: `โอนแค่ ${transfers.length} ครั้งก็ครบทุกคน`, size: 'xs', color: GREY, wrap: true },
           ...rows,
           { type: 'text', text: 'คนโอนหรือคนรับกด "จ่ายแล้ว" ได้', size: 'xxs', color: GREY, wrap: true },

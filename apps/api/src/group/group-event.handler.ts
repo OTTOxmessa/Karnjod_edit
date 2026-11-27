@@ -5,7 +5,7 @@ import { parsePostback } from '../line/postback';
 import { formatSatang } from '../finance/money';
 import { GroupCommand, MentionInput, parseGroupMessage, Tagged } from './group-parser';
 import { GroupService, Member, Trip } from './group.service';
-import { expenseCard, GROUP_HELP, joinCard, settleCard, tripSummaryText } from './group-messages';
+import { expenseCard, GROUP_HELP, joinCard, settleCard, tripLabel, tripSummaryMessage } from './group-messages';
 
 const NO_USER = 'ค้านจดมองไม่เห็นบัญชี LINE ของคุณ ลองอัปเดตแอป LINE แล้วส่งใหม่อีกครั้งนะ';
 const NO_TRIP = 'ตอนนี้ไม่มีทริปที่เปิดอยู่ พิมพ์ "เริ่มทริปใหม่ <ชื่อทริป>" เพื่อเริ่ม';
@@ -85,7 +85,7 @@ export class GroupEventHandler {
     const trip = await this.tripFor(chat);
     if (!trip) return void (await replyText(NO_TRIP));
 
-    if (cmd.kind === 'summary') return void (await replyText(tripSummaryText(await this.groups.ledger(trip))));
+    if (cmd.kind === 'summary') return void (await reply([tripSummaryMessage(await this.groups.ledger(trip))]));
 
     if (cmd.kind === 'settle') {
       const { transfers } = await this.groups.settleUp(trip);
@@ -96,13 +96,13 @@ export class GroupEventHandler {
       const ledger = await this.groups.ledger(trip);
       if (ledger.outstanding.length > 0 && !cmd.confirmed) {
         return void (await replyText(
-          `ทริป ${trip.name} ยังมียอดค้างโอน ${ledger.outstanding.length} รายการ\n` +
+          `${tripLabel(trip.name)} ยังมียอดค้างโอน ${ledger.outstanding.length} รายการ\n` +
             'พิมพ์ "เคลียร์บิล" เพื่อดูยอด หรือถ้าเคลียร์กันเองแล้ว พิมพ์ "ปิดทริป ยืนยัน"',
         ));
       }
       await this.groups.closeTrip(trip.id);
       return void (await replyText(
-        `ปิดทริป ${trip.name} แล้ว (รวม ${formatSatang(ledger.totalSatang)} บาท)\nไปที่ไหนต่อ พิมพ์ "เริ่มทริปใหม่ <ชื่อ>" ได้เลย`,
+        `ปิด${tripLabel(trip.name)} แล้ว (รวม ${formatSatang(ledger.totalSatang)} บาท)\nไปที่ไหนต่อ พิมพ์ "เริ่มทริปใหม่ <ชื่อ>" ได้เลย`,
       ));
     }
 
@@ -112,7 +112,7 @@ export class GroupEventHandler {
       const r = await this.joinWithName(trip, chat, userId);
       return void (await replyText(
         r.created
-          ? `${r.member.name} เข้าร่วมทริป ${trip.name} แล้ว (สมาชิก ${r.memberCount} คน)`
+          ? `${r.member.name} เข้าร่วม${tripLabel(trip.name)} แล้ว (สมาชิก ${r.memberCount} คน)`
           : `${r.member.name} อยู่ในทริปนี้แล้ว`,
       ));
     }
@@ -155,7 +155,7 @@ export class GroupEventHandler {
       if (ledger.outstanding.length > 0) {
         await this.line.replyText(
           replyToken,
-          `ทริป ${open.name} ยังมียอดค้างโอน ${ledger.outstanding.length} รายการ\n` +
+          `${tripLabel(open.name)} ยังมียอดค้างโอน ${ledger.outstanding.length} รายการ\n` +
             `พิมพ์ "เคลียร์บิล" ก่อน หรือถ้าเคลียร์กันเองแล้ว พิมพ์ "เริ่มทริปใหม่ ${name ? `${name} ` : ''}ยืนยัน"`,
         );
         return;
@@ -169,7 +169,7 @@ export class GroupEventHandler {
         memberCount,
         trip.id,
         memberCount > 0
-          ? `เริ่มทริปใหม่แล้ว${open ? ` (ปิดทริป ${open.name} ให้แล้ว)` : ''} ย้ายสมาชิกเดิม ${memberCount} คนมาให้ คนใหม่กดเข้าร่วมได้เลย`
+          ? `เริ่มทริปใหม่แล้ว${open ? ` (ปิด${tripLabel(open.name)} ให้แล้ว)` : ''} ย้ายสมาชิกเดิม ${memberCount} คนมาให้ คนใหม่กดเข้าร่วมได้เลย`
           : 'เริ่มทริปใหม่แล้ว กดเข้าร่วมเพื่อหารค่าใช้จ่ายในทริปนี้',
       ),
     ]);
@@ -185,12 +185,12 @@ export class GroupEventHandler {
     if (p.a === 'gjoin') {
       const trip = await this.groups.tripInChat(p.id, chat.id);
       if (!trip) return;
-      if (trip.status !== 'OPEN') return void (await this.line.replyText(replyToken, `ทริป ${trip.name} ปิดไปแล้ว`));
+      if (trip.status !== 'OPEN') return void (await this.line.replyText(replyToken, `${tripLabel(trip.name)} ปิดไปแล้ว`));
       const r = await this.joinWithName(trip, chat, userId);
       await this.line.replyText(
         replyToken,
         r.created
-          ? `${r.member.name} เข้าร่วมทริป ${trip.name} แล้ว (สมาชิก ${r.memberCount} คน)`
+          ? `${r.member.name} เข้าร่วม${tripLabel(trip.name)} แล้ว (สมาชิก ${r.memberCount} คน)`
           : `${r.member.name} อยู่ในทริปนี้แล้ว`,
       );
       return;
@@ -272,6 +272,7 @@ export class GroupEventHandler {
   }
 
   private defaultTripName(groupName?: string) {
-    return groupName ? `ทริป ${groupName}`.slice(0, 40) : `ทริป ${thaiDate()}`;
+    // เก็บแค่ชื่อ — ตอนแสดงผลค่อยเติมคำว่า "ทริป" (tripLabel)
+    return (groupName?.trim() || thaiDate()).slice(0, 40);
   }
 }

@@ -1,5 +1,5 @@
 import { parsePostback } from '../line/postback';
-import { expenseCard, joinCard, settleCard, tripSummaryText } from './group-messages';
+import { expenseCard, joinCard, settleCard, tripLabel, tripSummaryMessage } from './group-messages';
 import type { Member, TripLedger } from './group.service';
 
 const m = (id: string, name: string): Member => ({ userId: id, lineUserId: `U_${id}`, name });
@@ -14,6 +14,14 @@ function actions(node: unknown): { label: string; data: string }[] {
   const own = n.type === 'button' ? [n.action as { label: string; data: string }] : [];
   return [...own, ...Object.values(n).flatMap((v) => (Array.isArray(v) ? v.flatMap(actions) : actions(v)))];
 }
+
+describe('tripLabel', () => {
+  it('ไม่เติม "ทริป" ซ้ำ', () => {
+    expect(tripLabel('ควย')).toBe('ทริป ควย');
+    expect(tripLabel('ทริป ควย')).toBe('ทริป ควย');
+    expect(tripLabel('ทริปเชียงใหม่')).toBe('ทริปเชียงใหม่');
+  });
+});
 
 describe('group messages', () => {
   it('การ์ดเข้าร่วมมีปุ่ม gjoin ของทริปนั้น', () => {
@@ -63,8 +71,11 @@ describe('group messages', () => {
       ],
       outstanding: [{ from: 'b', to: 'a', amountSatang: 50000 }],
     };
-    const text = tripSummaryText(ledger);
-    expect(text.indexOf('เอ')).toBeLessThan(text.indexOf('บี'));
+    const msg = tripSummaryMessage(ledger);
+    expect(msg.type).toBe('flex'); // Flex: LINE ไม่ทำตัวเลขเป็นลิงก์เบอร์โทร
+    const text = JSON.stringify(msg.contents);
+    expect(text.indexOf('"เอ"')).toBeLessThan(text.indexOf('"บี"'));
+    expect(text).toContain('ทริป ทะเล');
     expect(text).toContain('ได้คืน 500 บาท');
     expect(text).toContain('ต้องจ่าย 500 บาท');
     expect(text).toContain('เคลียร์บิล');

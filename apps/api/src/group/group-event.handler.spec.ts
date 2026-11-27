@@ -84,7 +84,7 @@ describe('GroupEventHandler', () => {
   it('บอทถูกเชิญเข้ากลุ่ม → สร้างทริปชื่อตามกลุ่ม + วิธีใช้ + การ์ดเข้าร่วม', async () => {
     const { h, line, groups } = setup();
     await h.handle({ type: 'join', replyToken: 'rt', source: { type: 'group', groupId: 'G1' } } as unknown as webhook.Event, chat, undefined);
-    expect(groups.ensureTrip).toHaveBeenCalledWith('G1', 'ทริป ทะเล');
+    expect(groups.ensureTrip).toHaveBeenCalledWith('G1', 'ทะเล');
     expect(line.reply.mock.calls[0][1]).toHaveLength(2);
   });
 });
