@@ -5,6 +5,9 @@ export type Postback =
   | { a: 'newcat'; id: string }
   | { a: 'slipok'; id: string }
   | { a: 'slipno'; id: string }
+  // งาน AI เบื้องหลัง (Phase 2)
+  | { a: 'jobpoll'; id: string }  //  เพิ่ม: เช็กผลลัพธ์ (mode=poll)
+  | { a: 'jobretry'; id: string } //  เพิ่ม: ลองใหม่อีกครั้งเมื่อ AI ล่ม
   // โหมดกลุ่ม
   | { a: 'gjoin'; id: string } // id = ทริป
   | { a: 'gundo'; id: string } // id = ค่าใช้จ่ายกลุ่ม
@@ -17,7 +20,19 @@ export function encodePostback(p: Postback): string {
   return s;
 }
 
-const SIMPLE = new Set(['undo', 'cat', 'newcat', 'slipok', 'slipno', 'gjoin', 'gundo', 'gpaid']);
+// เพิ่ม 'jobpoll' และ 'jobretry' 
+const SIMPLE = new Set([
+  'undo',
+  'cat',
+  'newcat',
+  'slipok',
+  'slipno',
+  'jobpoll',
+  'jobretry',
+  'gjoin',
+  'gundo',
+  'gpaid',
+]);
 
 export function parsePostback(data: string): Postback | null {
   const q = new URLSearchParams(data);

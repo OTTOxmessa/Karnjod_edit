@@ -1,5 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { webhook } from '@line/bot-sdk';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { messagingApi, webhook } from '@line/bot-sdk';
 import { LineService } from './line.service';
 import { TransactionService } from '../finance/transaction.service';
 import { FINANCE_TOOLS, FinanceTools } from '../finance/finance-tools';
@@ -8,13 +8,15 @@ import { formatSatang } from '../finance/money';
 import { draftsFromAi, TxDraft } from '../finance/from-ai';
 import { validateCategoryName } from '../finance/category-name';
 import { AiService, isQuotaError } from '../ai/ai.service';
+import { AiJobService, SlowReplyMode } from '../ai/ai-job.service';
 import { isTransientError } from '../ai/retry';
 import { bkkMonthRange } from '../common/bkk-time';
 import { chooseCategoryMessage, savedItemsMessage, slipConfirmMessage } from './flex';
 import { SlipService } from '../slip/slip.service';
-import { parsePostback } from './postback';
+import { encodePostback, parsePostback } from './postback';
 import { summaryText, thaiMonthLabel } from './summary';
 import { GroupEventHandler } from '../group/group-event.handler';
+import { OBJECT_STORAGE, ObjectStorage } from '../storage/storage.interface';
 
 const WELCOME =
   'สวัสดี! ค้านจดช่วยจดรายรับรายจ่ายให้\n' +
@@ -26,8 +28,7 @@ const WELCOME =
   'พิมพ์ "สรุป" เพื่อดูยอดเดือนนี้';
 
 const HINT = 'ลองพิมพ์แบบ "กาแฟ 65" นะ';
-
-type AiOutcome = { items: TxDraft[] } | { question: true } | { reply: string };
+const SUMMARY_TIP_TIMEOUT_MS = 25_000;
 
 @Injectable()
 export class LineEventHandler {
@@ -40,13 +41,18 @@ export class LineEventHandler {
     private readonly tools: FinanceTools,
     private readonly slips: SlipService,
     private readonly groups: GroupEventHandler,
+    @Optional() private readonly aiJobs?: AiJobService,
+    @Optional() @Inject(OBJECT_STORAGE) private readonly storage?: ObjectStorage,
   ) {}
 
   async handle(event: webhook.Event): Promise<void> {
-    // กลุ่ม LINE / แชทหลายคน → โหมดกลุ่ม (หารค่าใช้จ่าย)
+    // กลุ่ม LINE / แชทหลายคน → โหมดกลุ่ม (Feature Freeze — เฉพาะแชท)
     const src = event.source;
     if (src?.type === 'group' || src?.type === 'room') {
-      const chat = src.type === 'group' ? { type: 'group' as const, id: src.groupId } : { type: 'room' as const, id: src.roomId };
+      const chat =
+        src.type === 'group'
+          ? { type: 'group' as const, id: src.groupId }
+          : { type: 'room' as const, id: src.roomId };
       await this.groups.handle(event, chat, src.userId);
       return;
     }
@@ -75,36 +81,85 @@ export class LineEventHandler {
     }
   }
 
-  // ---------- รูปสลิป (FR-05, FR-06) ----------
+  // ---------- รูปสลิป (FR-05, FR-06 + Phase 2 Hybrid AI Wait) ----------
 
   private async handleImage(userId: string, replyToken: string, messageId: string) {
     if (!this.ai.enabled) {
       await this.line.replyText(replyToken, 'ตอนนี้ยังอ่านรูปไม่ได้ (ยังไม่ได้ตั้งค่า AI)');
       return;
     }
-    await this.line.showLoading(userId, 20).catch(() => undefined);
+
+    await this.line.showLoading(userId, 60).catch(() => undefined);
+
+    let image: Buffer;
     try {
-      const image = await this.line.getContent(messageId);
-      const r = await this.slips.receive(userId, image);
-      if (r.kind === 'duplicate') {
-        await this.line.replyText(
-          replyToken,
-          `สลิปนี้บันทึกไปแล้ว: "${r.note}" ${formatSatang(r.amountSatang)} บาท ไม่บันทึกซ้ำนะ`,
-        );
-        return;
-      }
-      if (r.kind === 'rejected') {
-        await this.line.replyText(replyToken, r.reason);
-        return;
-      }
-      await this.line.reply(replyToken, [slipConfirmMessage(r.slip)]);
+      image = await this.line.getContent(messageId);
     } catch (err) {
       if ((err as Error)?.message === 'image too large') {
         await this.line.replyText(replyToken, 'รูปใหญ่เกิน 10 MB ลองส่งใหม่อีกครั้งนะ');
         return;
       }
-      await this.line.replyText(replyToken, this.aiErrorReply('slip', err));
+      await this.line.replyText(replyToken, this.aiErrorReply('slip download', err));
+      return;
     }
+
+    // เก็บรูปชั่วคราวลง ObjectStorage เผื่อ AI ล่มแล้วผู้ใช้กดปุ่ม "ลองใหม่อีกครั้ง"
+    let storageKey: string | undefined;
+    if (this.storage) {
+      storageKey = `jobs/${userId}/${Date.now()}-${messageId}.img`;
+      await this.storage
+        .put({ key: storageKey, body: image, contentType: 'application/octet-stream' })
+        .catch((e) => {
+          this.logger.warn(`could not cache slip image for retry: ${e}`);
+          storageKey = undefined;
+        });
+    }
+
+    await this.runSlipAiJob(userId, replyToken, image, { messageId, storageKey });
+  }
+
+  private async runSlipAiJob(
+    userId: string,
+    replyToken: string,
+    image: Buffer,
+    payload: { messageId?: string; storageKey?: string },
+  ) {
+    const work = async (): Promise<messagingApi.Message[]> => {
+      const r = await this.slips.receive(userId, image);
+      if (r.kind === 'duplicate') {
+        return [
+          {
+            type: 'text',
+            text: `สลิปนี้บันทึกไปแล้ว: "${r.note}" ${formatSatang(r.amountSatang)} บาท ไม่บันทึกซ้ำนะ`,
+          },
+        ];
+      }
+      if (r.kind === 'rejected') {
+        return [{ type: 'text', text: r.reason }];
+      }
+      return [slipConfirmMessage(r.slip)];
+    };
+
+    if (!this.aiJobs) {
+      try {
+        await this.line.reply(replyToken, await work());
+      } catch (err) {
+        await this.line.replyText(replyToken, this.aiErrorReply('slip', err));
+      }
+      return;
+    }
+
+    await this.aiJobs.runWithHybridReply<messagingApi.Message[]>({
+      lineUserId: userId,
+      sourceType: 'SLIP',
+      payload,
+      work,
+      deliverReply: (messages) => this.line.reply(replyToken, messages),
+      deliverPush: (messages) => this.line.push(userId, messages),
+      deliverHolding: (jobId, mode) => this.sendHolding(replyToken, jobId, mode),
+      deliverError: (jobId, err, viaPush) =>
+        this.sendJobError(userId, replyToken, jobId, 'slip', err, viaPush),
+    });
   }
 
   // ---------- ข้อความ ----------
@@ -119,25 +174,74 @@ export class LineEventHandler {
     if (await this.handlePendingCategory(userId, replyToken, text)) return;
 
     // ชั้นที่ 1: regex (เร็ว ฟรี) → ชั้นที่ 2: AI เมื่อ regex อ่านไม่ออกหรือไม่มั่นใจ
-    let items: TxDraft[] | null = quickParse(text);
+    const items: TxDraft[] | null = quickParse(text);
     const needAi = !items || (this.ai.enabled && !(await this.tx.regexIsConfident(userId, items)));
-    if (needAi) {
-      const ai = await this.parseWithAi(userId, text);
-      if ('question' in ai) {
-        await this.line.replyText(replyToken, await this.answerQuestion(userId, text));
-        return;
-      }
-      if ('reply' in ai) {
-        // AI ล่มหรืออ่านไม่ได้ → ตอบกลับ ไม่ใช้ผล regex ที่ไม่มั่นใจ (บันทึกผิดแย่กว่าให้ส่งใหม่)
-        await this.line.replyText(replyToken, ai.reply);
-        return;
-      }
-      items = ai.items;
-    }
-    if (!items) return;
 
+    if (needAi) {
+      if (!this.ai.enabled) {
+        await this.line.replyText(replyToken, `ยังอ่านข้อความนี้ไม่ออก ${HINT}`);
+        return;
+      }
+      await this.runTextAiJob(userId, replyToken, text);
+      return;
+    }
+
+    if (!items) return;
     const saved = await this.tx.recordFromText(userId, items);
     await this.line.reply(replyToken, [savedItemsMessage(saved)]);
+  }
+
+  private async runTextAiJob(userId: string, replyToken: string, text: string) {
+    await this.line.showLoading(userId, 60).catch(() => undefined);
+
+    const work = async (): Promise<messagingApi.Message[]> => {
+      const categories = await this.tx.categoryOptions(userId);
+      const result = await this.ai.parseTransactions(text, categories);
+
+      if (result.intent === 'question') {
+        const answer = await this.ai.answer(
+          this.tools.systemPrompt(),
+          text,
+          FINANCE_TOOLS,
+          this.tools.executorFor(userId),
+        );
+        return [{ type: 'text', text: answer || 'ยังตอบคำถามนี้ไม่ได้ ลองถามใหม่อีกแบบนะ' }];
+      }
+
+      const drafts = draftsFromAi(result);
+      if (drafts.length > 0) {
+        const saved = await this.tx.recordFromText(userId, drafts);
+        return [savedItemsMessage(saved)];
+      }
+
+      return [
+        {
+          type: 'text',
+          text: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${HINT}`,
+        },
+      ];
+    };
+
+    if (!this.aiJobs) {
+      try {
+        await this.line.reply(replyToken, await work());
+      } catch (err) {
+        await this.line.replyText(replyToken, this.aiErrorReply('AI text', err));
+      }
+      return;
+    }
+
+    await this.aiJobs.runWithHybridReply<messagingApi.Message[]>({
+      lineUserId: userId,
+      sourceType: 'TEXT',
+      payload: { text },
+      work,
+      deliverReply: (messages) => this.line.reply(replyToken, messages),
+      deliverPush: (messages) => this.line.push(userId, messages),
+      deliverHolding: (jobId, mode) => this.sendHolding(replyToken, jobId, mode),
+      deliverError: (jobId, err, viaPush) =>
+        this.sendJobError(userId, replyToken, jobId, 'AI text', err, viaPush),
+    });
   }
 
   /**
@@ -174,40 +278,7 @@ export class LineEventHandler {
     return true;
   }
 
-  /** รายการที่ AI แปลงได้, เป็นคำถาม, หรือข้อความตอบกลับผู้ใช้ */
-  private async parseWithAi(userId: string, text: string): Promise<AiOutcome> {
-    if (!this.ai.enabled) return { reply: `ยังอ่านข้อความนี้ไม่ออก ${HINT}` };
-
-    await this.line.showLoading(userId).catch(() => undefined); // จุดกำลังพิมพ์ระหว่างรอ AI
-    try {
-      const categories = await this.tx.categoryOptions(userId);
-      const result = await this.ai.parseTransactions(text, categories);
-      if (result.intent === 'question') return { question: true };
-      const drafts = draftsFromAi(result);
-      if (drafts.length > 0) return { items: drafts };
-      return { reply: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${HINT}` };
-    } catch (err) {
-      return { reply: this.aiErrorReply('AI parse', err) };
-    }
-  }
-
-  /** ถามตอบ (FR-07): AI เลือกฟังก์ชัน → โค้ดดึงตัวเลขจริงของผู้ใช้คนนี้ → AI เรียบเรียงคำตอบ */
-  private async answerQuestion(userId: string, question: string): Promise<string> {
-    await this.line.showLoading(userId, 20).catch(() => undefined);
-    try {
-      const answer = await this.ai.answer(
-        this.tools.systemPrompt(),
-        question,
-        FINANCE_TOOLS,
-        this.tools.executorFor(userId),
-      );
-      return answer || 'ยังตอบคำถามนี้ไม่ได้ ลองถามใหม่อีกแบบนะ';
-    } catch (err) {
-      return this.aiErrorReply('AI answer', err);
-    }
-  }
-
-  /** สรุปเดือน (FR-08): ตัวเลขจากโค้ด + คำแนะนำจาก AI (ถ้า AI ล่มก็ยังได้ตัวเลข) */
+  /** สรุปเดือน (FR-08): ตัวเลขจากโค้ด + คำแนะนำจาก AI (จำกัดเวลารอ tip ไม่ให้ replyToken หมดอายุ) */
   private async replySummary(userId: string, replyToken: string) {
     const { from, to } = bkkMonthRange();
     const [totals, byCategory] = await Promise.all([
@@ -218,22 +289,40 @@ export class LineEventHandler {
 
     const hasData = totals.incomeSatang > 0 || totals.expenseSatang > 0;
     if (this.ai.enabled && hasData) {
-      await this.line.showLoading(userId).catch(() => undefined);
+      await this.line.showLoading(userId, 30).catch(() => undefined);
+      let timer: NodeJS.Timeout | undefined;
       try {
-        const tip = await this.ai.summaryTip(text);
+        const tip = await Promise.race([
+          this.ai.summaryTip(text),
+          new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), SUMMARY_TIP_TIMEOUT_MS); // 👈 เก็บค่า timer ไว้
+          }),
+        ]);
         if (tip) text += `\n\n💡 ${tip}`;
       } catch (err) {
         this.logger.warn(`summary tip skipped: ${(err as Error)?.message ?? err}`);
+      } finally {
+        if (timer) clearTimeout(timer); 
       }
     }
     await this.line.replyText(replyToken, text);
   }
 
-  // ---------- ปุ่ม ----------
+  // ---------- ปุ่ม Postback ----------
 
   private async handlePostback(userId: string, replyToken: string, data: string) {
     const p = parsePostback(data);
     if (!p) return;
+
+    if (p.a === 'jobpoll') {
+      await this.handleJobPoll(userId, replyToken, p.id);
+      return;
+    }
+
+    if (p.a === 'jobretry') {
+      await this.handleJobRetry(userId, replyToken, p.id);
+      return;
+    }
 
     if (p.a === 'undo') {
       const done = await this.tx.undo(userId, p.id);
@@ -297,10 +386,189 @@ export class LineEventHandler {
     }
   }
 
+  private async handleJobPoll(userId: string, replyToken: string, jobId: string) {
+    if (!this.aiJobs) return;
+    const job = await this.aiJobs.getJobForUser(userId, jobId);
+    if (!job) {
+      await this.line.replyText(replyToken, 'ไม่เจอรายการนี้แล้วครับ');
+      return;
+    }
+    if (job.status === 'PENDING' || job.status === 'PROCESSING') {
+      await this.line.reply(replyToken, [
+        jobPollMessage(job.id, 'AI ยังวิเคราะห์ให้อยู่นะครับ รออีกสักครู่แล้วกดเช็กใหม่อีกทีนะ'),
+      ]);
+      return;
+    }
+    if (job.status === 'FAILED') {
+      await this.line.reply(replyToken, [
+        jobRetryMessage(job.id, 'รอบที่แล้ว AI ขัดข้อง กดลองใหม่อีกครั้งได้เลยครับ'),
+      ]);
+      return;
+    }
+    const messages = job.resultJson as messagingApi.Message[] | null;
+    if (Array.isArray(messages) && messages.length > 0) {
+      await this.line.reply(replyToken, messages);
+    } else {
+      await this.line.replyText(replyToken, 'ดำเนินการเสร็จแล้วครับ');
+    }
+  }
+
+  private async handleJobRetry(userId: string, replyToken: string, jobId: string) {
+    if (!this.aiJobs) return;
+    const job = await this.aiJobs.getJobForUser(userId, jobId);
+    if (!job) {
+      await this.line.replyText(replyToken, 'ไม่เจอรายการนี้แล้วครับ');
+      return;
+    }
+    if (job.status === 'PROCESSING') {
+      await this.line.replyText(replyToken, 'กำลังประมวลผลให้อยู่นะครับ รอสักครู่');
+      return;
+    }
+    if (job.status === 'COMPLETED') {
+      const messages = job.resultJson as messagingApi.Message[] | null;
+      if (Array.isArray(messages) && messages.length > 0) {
+        await this.line.reply(replyToken, messages);
+      } else {
+        await this.line.replyText(replyToken, 'รายการนี้ประมวลผลสำเร็จไปแล้วครับ');
+      }
+      return;
+    }
+
+    const payload = (job.payloadJson ?? {}) as Record<string, unknown>;
+    if (job.sourceType === 'TEXT' && typeof payload.text === 'string') {
+      await this.runTextAiJob(userId, replyToken, payload.text);
+      return;
+    }
+
+    if (job.sourceType === 'SLIP') {
+      try {
+        let image: Buffer | null = null;
+        if (typeof payload.storageKey === 'string' && this.storage) {
+          image = await this.storage.get(payload.storageKey);
+        } else if (typeof payload.messageId === 'string') {
+          image = await this.line.getContent(payload.messageId);
+        }
+        if (!image) {
+          await this.line.replyText(replyToken, 'รูปสลิปเดิมหมดอายุแล้ว รบกวนส่งรูปสลิปใหม่อีกครั้งนะ');
+          return;
+        }
+        await this.line.showLoading(userId, 60).catch(() => undefined);
+        await this.runSlipAiJob(userId, replyToken, image, {
+          messageId: typeof payload.messageId === 'string' ? payload.messageId : undefined,
+          storageKey: typeof payload.storageKey === 'string' ? payload.storageKey : undefined,
+        });
+        return;
+      } catch (err) {
+        this.logger.warn(`retry slip load failed: ${err}`);
+        await this.line.replyText(replyToken, 'ไม่สามารถดึงรูปสลิปเดิมได้ รบกวนส่งรูปสลิปใหม่อีกครั้งนะ');
+        return;
+      }
+    }
+
+    await this.line.replyText(replyToken, 'ไม่สามารถลองซ้ำรายการนี้ได้ รบกวนส่งใหม่อีกครั้งนะ');
+  }
+
+  private async sendHolding(replyToken: string, jobId: string, mode: SlowReplyMode) {
+    if (mode === 'push') {
+      await this.line.replyText(
+        replyToken,
+        '⏳ กำลังวิเคราะห์ให้อยู่นะครับ ใช้เวลานิดนึง เสร็จแล้วจะส่งคำตอบให้ทันที',
+      );
+      return;
+    }
+    await this.line.reply(replyToken, [
+      jobPollMessage(jobId, '⏳ กำลังวิเคราะห์ให้อยู่นะครับ ใช้เวลานิดนึง รอสักครู่แล้วกดปุ่มด้านล่างเพื่อรับคำตอบนะ'),
+    ]);
+  }
+
+  private async sendJobError(
+    userId: string,
+    replyToken: string,
+    jobId: string,
+    what: string,
+    err: unknown,
+    viaPush: boolean,
+  ) {
+    const reason = this.aiErrorReply(what, err);
+    const messages: messagingApi.Message[] = [jobRetryMessage(jobId, reason)];
+    if (viaPush) {
+      await this.line.push(userId, messages);
+    } else {
+      await this.line.reply(replyToken, messages);
+    }
+  }
+
   private aiErrorReply(what: string, err: unknown): string {
     this.logger.error(`${what} failed: ${(err as Error)?.message ?? err}`);
     if (isQuotaError(err)) return `วันนี้ AI ใช้ครบโควตาแล้ว ${HINT}`;
-    if (isTransientError(err)) return 'ตอนนี้ AI มีคนใช้เยอะ ลองส่งใหม่อีกครั้งในอีกสักครู่นะ';
+    if (isTransientError(err)) return 'ตอนนี้ AI มีคนใช้เยอะ ลองกดลองใหม่อีกครั้งในอีกสักครู่นะ';
     return `ตอนนี้ AI ขัดข้อง ${HINT}`;
   }
+}
+
+// ---------- การ์ด Flex สำหรับงาน AI ที่รอนาน / ลองใหม่ ----------
+
+function jobPollMessage(jobId: string, bodyText: string): messagingApi.FlexMessage {
+  return {
+    type: 'flex',
+    altText: bodyText,
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [{ type: 'text', text: bodyText, wrap: true, size: 'sm', color: '#333333' }],
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          {
+            type: 'button',
+            style: 'primary',
+            height: 'sm',
+            color: '#0F766E',
+            action: {
+              type: 'postback',
+              label: '🔄 เช็กผลลัพธ์',
+              data: encodePostback({ a: 'jobpoll', id: jobId }),
+            },
+          },
+        ],
+      },
+    },
+  };
+}
+
+function jobRetryMessage(jobId: string, reason: string): messagingApi.FlexMessage {
+  return {
+    type: 'flex',
+    altText: reason,
+    contents: {
+      type: 'bubble',
+      size: 'kilo',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [{ type: 'text', text: reason, wrap: true, size: 'sm', color: '#B91C1C' }],
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        contents: [
+          {
+            type: 'button',
+            style: 'secondary',
+            height: 'sm',
+            action: {
+              type: 'postback',
+              label: '🔁 ลองใหม่อีกครั้ง',
+              data: encodePostback({ a: 'jobretry', id: jobId }),
+            },
+          },
+        ],
+      },
+    },
+  };
 }

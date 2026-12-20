@@ -4,6 +4,7 @@ import { AI_PROVIDER, AiProvider } from './ai-provider.interface';
 import { AiService } from './ai.service';
 import { GeminiProvider } from './gemini.provider';
 import { StubAiProvider } from './stub.provider';
+import { AiJobService } from './ai-job.service';
 
 const DEFAULT_MODEL = 'gemini-3.8-flash';
 const DEFAULT_FALLBACK_MODEL = 'gemini-3.7-flash';
@@ -13,6 +14,7 @@ const DEFAULT_FALLBACK_MODEL = 'gemini-3.7-flash';
     {
       // มี AI_API_KEY → ใช้ Gemini, ไม่มี → ใช้ตัวสำรอง (บอทยังใช้ regex ได้)
       provide: AI_PROVIDER,
+      
       inject: [ConfigService],
       useFactory: (config: ConfigService): AiProvider => {
         const key = config.get<string>('AI_API_KEY');
@@ -32,7 +34,8 @@ const DEFAULT_FALLBACK_MODEL = 'gemini-3.7-flash';
       },
     },
     AiService,
+    AiJobService,
   ],
-  exports: [AiService],
+  exports: [AiService, AiJobService],
 })
 export class AiModule {}

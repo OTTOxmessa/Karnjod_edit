@@ -66,4 +66,14 @@ export class LineService {
   showLoading(userId: string, seconds = 10) {
     return this.client.showLoadingAnimation({ chatId: userId, loadingSeconds: seconds });
   }
+
+  async push(to: string, messages: messagingApi.Message[]): Promise<void> {
+     await this.client.pushMessage({ to, messages });
+  }
+
+  async pushText(to: string, text: string): Promise<void> {
+     await this.push(to, [{ type: 'text', text }]);
+  }
+  
 }
+
