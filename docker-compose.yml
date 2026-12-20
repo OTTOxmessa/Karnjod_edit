@@ -1,14 +1,21 @@
 services:
   db:
     image: postgres:16-alpine
+    container_name: karnjod-db
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: karnjod
-      POSTGRES_PASSWORD: karnjod
-      POSTGRES_DB: karnjod
+      POSTGRES_USER: ${POSTGRES_USER:-karnjod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-karnjod}
+      POSTGRES_DB: ${POSTGRES_DB:-karnjod}
     ports:
-      - "5433:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-karnjod} -d ${POSTGRES_DB:-karnjod}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   pgdata:

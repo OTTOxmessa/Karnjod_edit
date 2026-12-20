@@ -4,8 +4,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum TxType {
@@ -30,11 +31,41 @@ enum GroupStatus {
   SETTLED
 }
 
+enum AiJobSource {
+  TEXT
+  SLIP
+}
+
+enum AiJobStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum AiReplyMode {
+  REPLY
+  PUSH
+  POLL
+}
+
+enum ReportFormat {
+  PDF
+  XLSX
+  CSV
+}
+
+enum ReportStatus {
+  PENDING
+  READY
+  FAILED
+}
+
 model User {
-  id                  String         @id @default(cuid())
-  lineUserId          String         @unique
+  id                  String            @id @default(cuid())
+  lineUserId          String            @unique
   displayName         String?
-  createdAt           DateTime       @default(now())
+  createdAt           DateTime          @default(now())
   // สิ่งที่บอทกำลังรอจากผู้ใช้ เช่น รอชื่อหมวดใหม่ (หมดอายุเองตาม pendingUntil)
   pendingAction       String?
   pendingTxId         String?
@@ -44,10 +75,13 @@ model User {
   slips               Slip[]
   budgets             Budget[]
   memberships         GroupMember[]
-  paidExpenses        GroupExpense[] @relation("ExpensePayer")
+  paidExpenses        GroupExpense[]    @relation("ExpensePayer")
   shares              ExpenseShare[]
-  sentSettlements     Settlement[]   @relation("SettlementFrom")
-  receivedSettlements Settlement[]   @relation("SettlementTo")
+  sentSettlements     Settlement[]      @relation("SettlementFrom")
+  receivedSettlements Settlement[]      @relation("SettlementTo")
+  aiJobs              AiJob[]
+  reportTemplates     ReportTemplate[]
+  generatedReports    GeneratedReport[]
 }
 
 model Category {
@@ -105,7 +139,7 @@ model Budget {
   @@unique([userId, categoryId, month])
 }
 
-// หนึ่งกลุ่ม LINE (group หรือ room) มีได้หลายทริป แต่เปิด (OPEN) ได้ทีละทริป
+// หนึ่งกลุ่ม LINE (group หรือ room) มีได้หลายทริป แต่เปิด (OPEN) ได้ทีละทริป (Feature Freeze — เฉพาะแชท)
 model Group {
   id          String         @id @default(cuid())
   lineGroupId String // groupId หรือ roomId ของ LINE
@@ -170,13 +204,77 @@ model Settlement {
   @@index([groupId])
 }
 
+// งานประมวลผล AI เบื้องหลัง — รองรับการรอเกิน 1 นาที (Hybrid Push / Poll) และปุ่มลองใหม่เมื่อ AI ล่ม
+model AiJob {
+  id           String       @id @default(cuid())
+  userId       String
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceType   AiJobSource
+  payloadJson  Json
+  status       AiJobStatus  @default(PENDING)
+  replyMode    AiReplyMode?
+  resultJson   Json?
+  errorMessage String?
+  attempts     Int          @default(0)
+  createdAt    DateTime     @default(now())
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  logs         AiLog[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+}
+
 model AiLog {
-  id        String   @id @default(cuid())
-  task      String // parse | slip | chat | summary
-  input     String
-  output    String?
-  latencyMs Int?
-  tokens    Int?
-  ok        Boolean
-  createdAt DateTime @default(now())
+  id            String       @id @default(cuid())
+  jobId         String?
+  job           AiJob?       @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  task          String // parse | slip | chat | summary
+  input         String
+  output        String?
+  latencyMs     Int?
+  tokens        Int?
+  modelUsed     String?
+  fallbackCount Int?
+  replyMode     AiReplyMode?
+  ok            Boolean
+  createdAt     DateTime     @default(now())
+
+  @@index([jobId])
+}
+
+// เทมเพลตออกแบบเอกสารรายรับ-รายจ่าย (FR-18)
+model ReportTemplate {
+  id               String            @id @default(cuid())
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name             String
+  theme            String            @default("minimal") // minimal | formal | vibrant
+  primaryColor     String            @default("#0F766E")
+  configJson       Json // เปิด/ปิด KPI, กราฟ, งบประมาณ, คำแนะนำ AI, คอลัมน์, แนวกระดาษ
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  generatedReports GeneratedReport[]
+
+  @@index([userId, updatedAt])
+}
+
+// ประวัติไฟล์รายงาน PDF / Excel / CSV ที่สร้างแล้ว (FR-19, FR-20)
+model GeneratedReport {
+  id           String          @id @default(cuid())
+  userId       String
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  templateId   String?
+  template     ReportTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  format       ReportFormat
+  dateFrom     DateTime
+  dateTo       DateTime
+  filterJson   Json?
+  storageKey   String?
+  status       ReportStatus    @default(PENDING)
+  errorMessage String?
+  expiresAt    DateTime?
+  createdAt    DateTime        @default(now())
+
+  @@index([userId, createdAt])
 }
