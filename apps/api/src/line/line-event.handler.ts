@@ -11,21 +11,18 @@ import { AiService, isQuotaError } from '../ai/ai.service';
 import { AiJobService, SlowReplyMode } from '../ai/ai-job.service';
 import { isTransientError } from '../ai/retry';
 import { bkkMonthRange } from '../common/bkk-time';
-import { chooseCategoryMessage, savedItemsMessage, slipConfirmMessage } from './flex';
+import {
+  chooseCategoryMessage,
+  mainQuickReply,
+  onboardingCarouselMessage,
+  savedItemsMessage,
+  slipConfirmMessage,
+} from './flex';
 import { SlipService } from '../slip/slip.service';
 import { encodePostback, parsePostback } from './postback';
 import { summaryText, thaiMonthLabel } from './summary';
 import { GroupEventHandler } from '../group/group-event.handler';
 import { OBJECT_STORAGE, ObjectStorage } from '../storage/storage.interface';
-
-const WELCOME =
-  'สวัสดี! ค้านจดช่วยจดรายรับรายจ่ายให้\n' +
-  'ลองพิมพ์: กาแฟ 65\n' +
-  'หรือหลายรายการ: ข้าว 50 น้ำ 15 ค่ารถ 30\n' +
-  'หรือพิมพ์เป็นประโยคก็ได้: เมื่อวานกินข้าวกับแม่ไป 300\n' +
-  'ส่งรูปสลิปโอนเงินหรือใบเสร็จมาก็ได้\n' +
-  'ถามได้ด้วย เช่น เดือนนี้ค่ากินไปเท่าไหร่\n' +
-  'พิมพ์ "สรุป" เพื่อดูยอดเดือนนี้';
 
 const HINT = 'ลองพิมพ์แบบ "กาแฟ 65" นะ';
 const SUMMARY_TIP_TIMEOUT_MS = 25_000;
@@ -45,6 +42,11 @@ export class LineEventHandler {
     @Optional() @Inject(OBJECT_STORAGE) private readonly storage?: ObjectStorage,
   ) {}
 
+  private liffUrl(): string | undefined {
+    const id = process.env.VITE_LIFF_ID?.trim();
+    return id ? `https://liff.line.me/${id}` : undefined;
+  }
+
   async handle(event: webhook.Event): Promise<void> {
     // กลุ่ม LINE / แชทหลายคน → โหมดกลุ่ม (Feature Freeze — เฉพาะแชท)
     const src = event.source;
@@ -62,7 +64,7 @@ export class LineEventHandler {
 
     if (event.type === 'follow') {
       await this.tx.upsertUser(userId);
-      await this.line.replyText(event.replyToken, WELCOME);
+      await this.line.reply(event.replyToken, [onboardingCarouselMessage(this.liffUrl())]);
       return;
     }
 
@@ -170,6 +172,16 @@ export class LineEventHandler {
       return;
     }
 
+    if (
+      text === 'วิธีใช้' ||
+      text === 'วิธีใช้งาน' ||
+      text === 'ช่วยเหลือ' ||
+      text.toLowerCase() === 'help'
+    ) {
+      await this.line.reply(replyToken, [onboardingCarouselMessage(this.liffUrl())]);
+      return;
+    }
+
     // บอทกำลังรอชื่อหมวดใหม่อยู่ไหม
     if (await this.handlePendingCategory(userId, replyToken, text)) return;
 
@@ -205,7 +217,13 @@ export class LineEventHandler {
           FINANCE_TOOLS,
           this.tools.executorFor(userId),
         );
-        return [{ type: 'text', text: answer || 'ยังตอบคำถามนี้ไม่ได้ ลองถามใหม่อีกแบบนะ' }];
+        return [
+          {
+            type: 'text',
+            text: answer || 'ยังตอบคำถามนี้ไม่ได้ ลองถามใหม่อีกแบบนะ',
+            quickReply: mainQuickReply(),
+          },
+        ];
       }
 
       const drafts = draftsFromAi(result);
@@ -218,6 +236,7 @@ export class LineEventHandler {
         {
           type: 'text',
           text: result.needsClarification ?? `ไม่เจอรายการรายรับรายจ่ายในข้อความนี้ ${HINT}`,
+          quickReply: mainQuickReply(),
         },
       ];
     };
@@ -295,17 +314,17 @@ export class LineEventHandler {
         const tip = await Promise.race([
           this.ai.summaryTip(text),
           new Promise<null>((resolve) => {
-            timer = setTimeout(() => resolve(null), SUMMARY_TIP_TIMEOUT_MS); // 👈 เก็บค่า timer ไว้
+            timer = setTimeout(() => resolve(null), SUMMARY_TIP_TIMEOUT_MS);
           }),
         ]);
         if (tip) text += `\n\n💡 ${tip}`;
       } catch (err) {
         this.logger.warn(`summary tip skipped: ${(err as Error)?.message ?? err}`);
       } finally {
-        if (timer) clearTimeout(timer); 
+        if (timer) clearTimeout(timer);
       }
     }
-    await this.line.replyText(replyToken, text);
+    await this.line.reply(replyToken, [{ type: 'text', text, quickReply: mainQuickReply() }]);
   }
 
   // ---------- ปุ่ม Postback ----------
@@ -395,7 +414,7 @@ export class LineEventHandler {
     }
     if (job.status === 'PENDING' || job.status === 'PROCESSING') {
       await this.line.reply(replyToken, [
-        jobPollMessage(job.id, 'AI ยังวิเคราะห์ให้อยู่นะครับ รออีกสักครู่แล้วกดเช็กใหม่อีกทีนะ'),
+        jobPollMessage(job.id, 'AI ยังวิเคราะห์อยู่นะครับ\nรออีกสักครู่แล้วกดเช็กใหม่อีกทีนะ'),
       ]);
       return;
     }
@@ -477,7 +496,10 @@ export class LineEventHandler {
       return;
     }
     await this.line.reply(replyToken, [
-      jobPollMessage(jobId, '⏳ กำลังวิเคราะห์ให้อยู่นะครับ ใช้เวลานิดนึง รอสักครู่แล้วกดปุ่มด้านล่างเพื่อรับคำตอบนะ'),
+      jobPollMessage(
+        jobId,
+        '⏳ กำลังวิเคราะห์ให้นะครับ\nใช้เวลาสักครู่ แล้วกดปุ่มด้านล่าง\nเพื่อเช็กผลลัพธ์ได้เลย',
+      ),
     ]);
   }
 
@@ -511,7 +533,7 @@ export class LineEventHandler {
 function jobPollMessage(jobId: string, bodyText: string): messagingApi.FlexMessage {
   return {
     type: 'flex',
-    altText: bodyText,
+    altText: bodyText.replace(/\n+/g, ' '),
     contents: {
       type: 'bubble',
       size: 'kilo',

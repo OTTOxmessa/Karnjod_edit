@@ -4,6 +4,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { LineModule } from './line/line.module';
 import { FinanceModule } from './finance/finance.module';
 import { AiModule } from './ai/ai.module';
+import { LiffApiModule } from './liff-api/liff-api.module';
 
 @Controller()
 class HealthController {
@@ -20,6 +21,7 @@ class HealthController {
     AiModule,
     FinanceModule,
     LineModule,
+    LiffApiModule,
   ],
   controllers: [HealthController],
 })

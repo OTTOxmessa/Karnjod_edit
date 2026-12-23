@@ -29,6 +29,66 @@
 
 ## บันทึก
 
+### ระยะที่ 2: แผนพัฒนาฉบับปรับปรุง (5 เฟส)
+
+
+| เฟส | เป้าหมาย | สถานะ |
+| --- | --- | --- |
+| Phase 1 | ฐานข้อมูล Docker & โครงพร้อมขึ้น Cloud (`DIRECT_URL`, 3 ตารางใหม่, `StorageAdapter`, Freeze โหมดกลุ่ม) | ✅ เสร็จ (20 ธ.ค.) |
+| Phase 2 | ระบบรอ AI นานขึ้น (`ai_jobs`, Hybrid Push + สวิตช์ `push\|poll`, ปุ่มลองใหม่) | ✅ ทดสอบใน LINE จริงผ่านครบ (20 ธ.ค.) |
+| Phase 3 | ยกระดับ UI/UX แชท (Rich Menu 6 ช่อง, Flex/Carousel) & LIFF Dashboard (FR-09, 14, 15) | ✅ ทดสอบใน LINE จริงผ่านครบ (21 ธ.ค.) |
+| Phase 4 | Report Designer & Export: PDF หน้าแรกแดชบอร์ด + Excel `.xlsx` + CSV (FR-16, 18, 19, 20) | ⬜ รอเริ่ม |
+| Phase 5 | PDPA (FR-17), Privacy Policy/Terms, เตรียม Deploy ขึ้น Cloud, README, เดโม | ⬜ รอเริ่ม |
+
+### 2026-12-21 — ปิด Phase 3: LIFF Dashboard, Rich Menu 6 ช่อง & อัปเกรด UI/UX แชท
+
+**ทำอะไรไปแล้ว**
+- **Backend REST API (`apps/api/src/liff-api/`):**
+  - เพิ่ม `LiffAuthGuard` ตรวจ LINE ID Token ผ่าน LINE OAuth2 Verify API (`LINE_LOGIN_CHANNEL_ID`) พร้อม cache 60 วิ
+  - เพิ่ม `LiffApiController` / `LiffApiService` ครบ 9 endpoints (`/api/dashboard`, `/api/categories`, `/api/transactions` CRUD, `/api/budgets` FR-09)
+  - ปรับ `apps/api/src/main.ts` ให้ NestJS เสิร์ฟหน้า static ของ `apps/liff/dist` ที่ `/liff` เพื่อใช้โดเมน ngrok เดียวกับ Webhook
+- **LIFF Dashboard (`apps/liff/`):**
+  - พัฒนาหน้าเว็บ Mobile-first ครบ 3 แท็บ: ภาพรวมกราฟ Recharts (Pie + Daily Bar), รายการ (ค้นหา/กรอง/เพิ่ม/แก้/ลบ + ปุ่ม `+`) และงบประมาณรายเดือนพร้อมแถบเตือนใกล้เต็ม/เกินงบ (FR-09, FR-14, FR-15)
+  - รองรับ query `?tab=transactions` และ `?tab=budgets` สำหรับเปิดตรงแท็บจาก Rich Menu
+- **ยกระดับ UI/UX แชท & Rich Menu:**
+  - สร้างและติดตั้ง **Rich Menu 6 ช่อง** (`เมนู Karnjod`) ผ่านสคริปต์ `apps/api/src/scripts/setup-rich-menu.ts` ด้วย `sharp`
+  - เพิ่ม Onboarding Carousel 3 หน้า (`follow` และคำสั่ง `วิธีใช้`), ปุ่มลัด Quick Reply ใต้สรุปเดือน/คำตอบ AI, แสดงวันที่บนการ์ดบันทึกรายการ และจัดบรรทัดการ์ด `poll` ให้อ่านง่ายบนมือถือ
+- **ทดสอบ:** Unit test ฝั่ง API ผ่านครบ (21 test suites / 111 tests), build หน้า LIFF ผ่าน และทดสอบเปิด LIFF ผ่าน LINE จริงสำเร็จ
+
+**ติดปัญหา / เรียนรู้อะไร**
+- **Express 5 (`path-to-regexp` v8):** ใช้ wildcard `'/liff/*'` ไม่ได้ → เปลี่ยนมาใช้ `expressApp.use('/liff', ...)` แทน
+- **Vite env ที่ root monorepo:** ต้องตั้ง `envDir: '../..'` ใน `vite.config.ts` และปล่อย `VITE_API_URL=""` ว่างไว้ เพื่อให้มือถือยิง `/api` ผ่านโดเมน ngrok เดียวกันได้
+- **Recharts TypeScript Tooltip:** เปลี่ยนชนิด `formatter` เป็น `(v) => ... Number(v ?? 0)` ให้ผ่าน `strict: true`
+
+**ขั้นต่อไป (Phase 4 — Report Designer & Export)**
+- [ ] สร้าง Backend Report API (`ReportTemplate` CRUD + `GeneratedReport` Export PDF / Excel `.xlsx` / CSV)
+- [ ] ออกแบบเอกสาร PDF หน้าแรกเป็น Dashboard + กราฟ รองรับฟอนต์ภาษาไทย และ Excel `.xlsx` แยกชีต Dashboard + Transactions (FR-18, FR-19, FR-20)
+- [ ] เพิ่มแท็บ **รายงาน (Report Designer)** ใน `apps/liff` พร้อม Live Preview, เลือกธีม/สี, บันทึกเทมเพลต และกดดาวน์โหลดไฟล์
+
+### 2026-12-20 — จบ Phase 1 & Phase 2: โครงพร้อม Cloud + ระบบรอ AI นานขึ้น (Hybrid Push/Poll)
+
+**ทำอะไรไปแล้ว**
+- **Phase 1 (ฐานข้อมูล & โครงพร้อมขึ้น Cloud):**
+  - เพิ่ม `directUrl = env("DIRECT_URL")` และ 3 ตารางใหม่ (`AiJob`, `ReportTemplate`, `GeneratedReport`) พร้อม enum ที่เกี่ยวข้องใน `apps/api/prisma/schema.prisma` และรัน migration บน PostgreSQL 16 (Docker พอร์ต `5433`) เรียบร้อย
+  - ปรับชั้นเก็บไฟล์เป็น `StorageAdapter` รองรับการสลับไดรเวอร์ผ่าน `STORAGE_DRIVER`
+  - แช่แข็งโหมดกลุ่มไว้เฉพาะในแชทตามแผน (Feature Freeze)
+- **Phase 2 (ระบบรอ AI นานขึ้น > 1 นาที):**
+  - เพิ่ม `AiJobService` รองรับ Hybrid Reply (`AI_REPLY_DEADLINE_MS`, `AI_MAX_WAIT_MS`) และสวิตช์สลับโหมดตอบช้า `AI_SLOW_REPLY_MODE=push|poll`
+  - อัปเดต `LineEventHandler` และ `postback.ts` รองรับ `jobpoll` (กดปุ่มเช็กผลลัพธ์) และ `jobretry` (ปุ่มลองใหม่อีกครั้งเมื่อ AI ขัดข้อง)
+  - เขียน unit test เพิ่ม ผ่านทั้งหมด **19 test suites (104 tests)**
+  - ทดสอบในแชท LINE จริงผ่านครบทุกโหมด: `REPLY` ปกติ, `PUSH` คั่นเวลาแล้วเด้งตาม, `POLL` กดปุ่มเช็กผลลัพธ์, ปุ่มลองใหม่, อ่านสลิป, คำสั่งสรุป และตรวจข้อมูลใน `npx prisma studio` ตาราง `AiJob` เรียบร้อย
+- **เตรียมเริ่ม Phase 3:** สร้าง LINE Login channel ใต้ Provider เดิม และสร้าง LIFF App เสร็จแล้ว
+
+**ติดปัญหา / เรียนรู้อะไร**
+- VS Code แจ้ง `Cannot find name 'jest'.ts(2304)` ใน `ai-job.service.spec.ts` แม้ `npm test` ผ่าน — เกิดจาก `"**/*.spec.ts"` อยู่ใน `exclude` ของ `apps/api/tsconfig.json` แก้โดยเอาออกจาก `exclude` และ Restart TS Server
+- แก้ TypeScript type error (`Promise<unknown>`) ในโค้ดงานเบื้องหลังให้ผ่าน `strict: true`
+
+**ขั้นต่อไป (Phase 3 — UI/UX แชท & LIFF Dashboard)**
+- [ ] เพิ่ม Backend REST API (`/api/*`) พร้อม `LiffAuthGuard` ตรวจ LINE ID Token (NFR-02)
+- [ ] เสิร์ฟหน้า `apps/liff/dist` ผ่าน NestJS ที่ `/liff` เพื่อใช้ ngrok Free ตัวเดียวกับ Webhook
+- [ ] สร้างหน้า LIFF Dashboard (FR-14, FR-15): กราฟ Recharts, ค้นหา/เพิ่ม/แก้/ลบรายการ และตั้งงบประมาณ (FR-09)
+- [ ] อัปเกรดการ์ด Flex แสดงวันที่รายการ และตั้ง Rich Menu 6 ช่องใน LINE OA
+
 ### 2026-12-19 — ปรับแผนพัฒนาและเพิ่ม Requirement ใหม่
 
 **การตัดสินใจสำคัญ**

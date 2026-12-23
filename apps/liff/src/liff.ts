@@ -1,14 +1,35 @@
 import liff from '@line/liff';
 
+export type LiffSession = {
+  displayName: string;
+  pictureUrl?: string;
+  idToken: string;
+};
+
 /** เริ่ม LIFF แล้วคืน ID token สำหรับส่งให้ backend ตรวจ (NFR-02) */
-export async function initLiff() {
+export async function initLiff(): Promise<LiffSession | null> {
+  if (import.meta.env.VITE_DEV_BYPASS === 'true') {
+    return { displayName: 'โหมดทดสอบ (Dev)', idToken: 'dev' };
+  }
+
   const liffId = import.meta.env.VITE_LIFF_ID;
-  if (!liffId) throw new Error('VITE_LIFF_ID is not set');
+  if (!liffId) throw new Error('ยังไม่ได้ตั้งค่า VITE_LIFF_ID');
+
   await liff.init({ liffId });
   if (!liff.isLoggedIn()) {
     liff.login();
     return null;
   }
+
   const profile = await liff.getProfile();
-  return { profile, idToken: liff.getIDToken() };
+  const idToken = liff.getIDToken();
+  if (!idToken) {
+    throw new Error('ไม่ได้รับ ID Token — ตรวจสอบว่าเปิด Scope "openid" ใน LINE Console แล้ว');
+  }
+
+  return {
+    displayName: profile.displayName,
+    pictureUrl: profile.pictureUrl,
+    idToken,
+  };
 }

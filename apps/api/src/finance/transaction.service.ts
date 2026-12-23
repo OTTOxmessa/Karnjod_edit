@@ -14,6 +14,7 @@ export type SavedTx = {
   note: string;
   amountSatang: number;
   categoryName: string;
+  occurredAt?: Date;
 };
 
 export type CategoryTotal = { category: string; totalSatang: number; count: number };
@@ -75,7 +76,7 @@ export class TransactionService {
         categories.find((c) => c.name === it.categoryName && c.type === it.type) ??
         guessCategory(it.note, it.type, categories),
     }));
-    const created: { id: string }[] = await this.prisma.$transaction(
+    const created: { id: string; occurredAt?: Date }[] = await this.prisma.$transaction(
       rows.map((r) =>
         this.prisma.transaction.create({
           data: {
@@ -95,6 +96,7 @@ export class TransactionService {
       note: r.note,
       amountSatang: r.amountSatang,
       categoryName: r.category?.name ?? 'ไม่มีหมวด',
+      ...(created[i].occurredAt ? { occurredAt: created[i].occurredAt } : {}),
     }));
   }
 

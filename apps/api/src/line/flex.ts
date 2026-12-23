@@ -8,7 +8,11 @@ export type SavedItem = {
   note: string;
   amountSatang: number;
   categoryName: string;
+  occurredAt?: Date;
 };
+
+const thaiDateShort = (d: Date) =>
+  new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeZone: 'Asia/Bangkok' }).format(d);
 
 const GREEN = '#1DB446';
 const RED = '#E5484D';
@@ -19,6 +23,15 @@ const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…`
 
 function itemBubble(i: SavedItem): messagingApi.FlexBubble {
   const income = i.type === 'INCOME';
+  const bodyContents: messagingApi.FlexComponent[] = [
+    { type: 'text', text: income ? 'รายรับ' : 'รายจ่าย', size: 'xs', weight: 'bold', color: income ? GREEN : RED },
+    { type: 'text', text: clip(i.note, 60), weight: 'bold', size: 'md', wrap: true },
+    { type: 'text', text: `${income ? '+' : '-'}${formatSatang(i.amountSatang)} บาท`, size: 'xl', weight: 'bold', color: income ? GREEN : RED },
+    { type: 'text', text: `หมวด: ${i.categoryName}`, size: 'sm', color: GREY, wrap: true },
+  ];
+  if (i.occurredAt) {
+    bodyContents.push({ type: 'text', text: `วันที่: ${thaiDateShort(i.occurredAt)}`, size: 'xs', color: GREY });
+  }
   return {
     type: 'bubble',
     size: 'kilo',
@@ -26,12 +39,7 @@ function itemBubble(i: SavedItem): messagingApi.FlexBubble {
       type: 'box',
       layout: 'vertical',
       spacing: 'sm',
-      contents: [
-        { type: 'text', text: income ? 'รายรับ' : 'รายจ่าย', size: 'xs', weight: 'bold', color: income ? GREEN : RED },
-        { type: 'text', text: clip(i.note, 60), weight: 'bold', size: 'md', wrap: true },
-        { type: 'text', text: `${income ? '+' : '-'}${formatSatang(i.amountSatang)} บาท`, size: 'xl', weight: 'bold', color: income ? GREEN : RED },
-        { type: 'text', text: `หมวด: ${i.categoryName}`, size: 'sm', color: GREY, wrap: true },
-      ],
+      contents: bodyContents,
     },
     footer: {
       type: 'box',
@@ -180,5 +188,124 @@ export function slipConfirmMessage(s: SlipCard): messagingApi.FlexMessage {
         ],
       },
     },
+  };
+}
+
+const TEAL = '#0F766E';
+
+/** ปุ่มลัด Quick Reply ใต้ข้อความในแชท */
+export function mainQuickReply(): messagingApi.QuickReply {
+  return {
+    items: [
+      {
+        type: 'action',
+        action: { type: 'message', label: '📈 สรุปเดือนนี้', text: 'สรุป' },
+      },
+      {
+        type: 'action',
+        action: { type: 'message', label: '💬 เดือนนี้ใช้ไปเท่าไหร่', text: 'เดือนนี้ใช้จ่ายไปเท่าไหร่แล้ว' },
+      },
+      {
+        type: 'action',
+        action: { type: 'message', label: '❓ วิธีใช้', text: 'วิธีใช้' },
+      },
+    ],
+  };
+}
+
+/** การ์ดแนะนำการใช้งาน 3 หน้า (Onboarding Carousel) สำหรับ follow และคำสั่ง "วิธีใช้" */
+export function onboardingCarouselMessage(liffUrl?: string): messagingApi.FlexMessage {
+  const slide = (
+    step: string,
+    title: string,
+    lines: string[],
+    footerBtn: messagingApi.FlexButton,
+  ): messagingApi.FlexBubble => ({
+    type: 'bubble',
+    size: 'kilo',
+    body: {
+      type: 'box',
+      layout: 'vertical',
+      spacing: 'sm',
+      contents: [
+        { type: 'text', text: step, size: 'xs', weight: 'bold', color: TEAL },
+        { type: 'text', text: title, size: 'md', weight: 'bold', wrap: true },
+        ...lines.map(
+          (t): messagingApi.FlexText => ({ type: 'text', text: t, size: 'sm', color: '#4B5563', wrap: true }),
+        ),
+      ],
+    },
+    footer: {
+      type: 'box',
+      layout: 'vertical',
+      contents: [footerBtn],
+    },
+  });
+
+  const dashboardBtn: messagingApi.FlexButton = liffUrl
+    ? {
+        type: 'button',
+        style: 'primary',
+        color: TEAL,
+        height: 'sm',
+        action: { type: 'uri', label: 'เปิดแดชบอร์ด', uri: liffUrl },
+      }
+    : {
+        type: 'button',
+        style: 'primary',
+        color: TEAL,
+        height: 'sm',
+        action: { type: 'message', label: 'ลองดูสรุปเดือนนี้', text: 'สรุป' },
+      };
+
+  return {
+    type: 'flex',
+    altText: 'ยินดีต้อนรับสู่ค้านจด (Karnjod) — พิมพ์จด ส่งสลิป หรือเปิดแดชบอร์ดได้เลย',
+    contents: {
+      type: 'carousel',
+      contents: [
+        slide(
+          '1/3 · จดไวในแชท',
+          'พิมพ์สั้นๆ หรือคุยปกติได้เลย',
+          [
+            '• พิมพ์เร็ว: "กาแฟ 65" หรือ "ข้าว 50 น้ำ 15"',
+            '• พิมพ์ประโยค: "เมื่อวานซื้อของเข้าบ้าน 350"',
+            '• แก้หมวดหรือยกเลิกได้ทันทีจากปุ่มบนการ์ด',
+          ],
+          {
+            type: 'button',
+            style: 'secondary',
+            height: 'sm',
+            action: { type: 'message', label: 'ลองดูสรุป', text: 'สรุป' },
+          },
+        ),
+        slide(
+          '2/3 · อ่านสลิปอัตโนมัติ',
+          'ส่งรูปสลิปหรือใบเสร็จเข้าแชท',
+          [
+            '• AI อ่านยอดเงิน วันเวลา และธนาคารให้อัตโนมัติ',
+            '• มีระบบตรวจ QR กันบันทึกสลิปซ้ำ',
+            '• ตรวจข้อมูลก่อนกดปุ่ม "บันทึก" ได้ทุกครั้ง',
+          ],
+          {
+            type: 'button',
+            style: 'secondary',
+            height: 'sm',
+            action: { type: 'message', label: 'ถามยอดเดือนนี้', text: 'เดือนนี้ใช้จ่ายไปเท่าไหร่แล้ว' },
+          },
+        ),
+        slide(
+          '3/3 · แดชบอร์ด & งบประมาณ',
+          'เห็นกราฟและคุมงบได้ในที่เดียว',
+          [
+            '• กราฟสัดส่วนรายจ่ายและรายรับ-รายจ่ายรายวัน',
+            '• ค้นหา แก้ไข เพิ่ม และลบรายการย้อนหลัง',
+            '• ตั้งงบรายหมวดพร้อมแจ้งเตือนเมื่อใกล้เกินงบ',
+          ],
+          dashboardBtn,
+        ),
+      ],
+    },
+    quickReply: mainQuickReply(),
   };
 }
