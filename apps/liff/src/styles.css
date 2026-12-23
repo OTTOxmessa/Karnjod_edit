@@ -26,6 +26,7 @@ body {
   margin: 0 auto;
   min-height: 100dvh;
   padding: 16px 14px 92px;
+  padding-bottom: 112px;
 }
 
 .center-state {
@@ -200,7 +201,7 @@ body {
   width: 100%;
   max-width: 520px;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
 }
 .nav-btn {
   border: 0;
@@ -213,6 +214,8 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  white-space: nowrap;
+  font-size: 11px;
 }
 .nav-btn.active { color: var(--primary); font-weight: 700; }
 
@@ -250,3 +253,128 @@ body {
 .btn-danger { background: #fee2e2; color: var(--expense); }
 .btn-sm { padding: 5px 10px; font-size: 12px; flex: 0; }
 .empty { text-align: center; color: var(--muted); font-size: 13px; padding: 20px 8px; }
+
+.date-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.field-label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.sub-label { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+
+.swatches { display: flex; gap: 8px; }
+.swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.swatch.active { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.toggle-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.check-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.tpl-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tpl-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  overflow: hidden;
+}
+.tpl-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.tpl-del {
+  border: 0;
+  background: #f1f5f9;
+  color: var(--muted);
+  padding: 5px 8px;
+  cursor: pointer;
+}
+
+.paper-preview {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  background: #fff;
+  margin-bottom: 12px;
+  font-size: 12px;
+}
+.paper-head { padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; }
+.paper-head.theme-formal { border-top: 4px solid; padding-left: 0; padding-right: 0; border-radius: 0; }
+.paper-head.theme-minimal { padding-left: 0; padding-right: 0; border-bottom: 1px solid var(--border); border-radius: 0; }
+.paper-title { font-weight: 700; font-size: 14px; }
+.paper-sub { font-size: 11px; margin-top: 2px; }
+
+.paper-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.paper-kpis > div {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.paper-kpis span { font-size: 10px; color: var(--muted); }
+.paper-kpis strong { font-size: 12px; }
+
+.paper-block { margin-bottom: 8px; }
+.paper-block-title { font-size: 11px; font-weight: 700; margin-bottom: 4px; color: #334155; }
+.paper-bar-row {
+  display: grid;
+  grid-template-columns: 80px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.paper-bar-track { height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+.paper-bar-fill { height: 100%; border-radius: 999px; }
+.paper-ai-box {
+  border-left: 3px solid;
+  background: #f0fdfa;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+.paper-tx-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  border-bottom: 1px dashed #e2e8f0;
+  font-size: 11px;
+}
+
+.export-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.history-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}

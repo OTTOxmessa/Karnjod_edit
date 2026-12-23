@@ -33,3 +33,17 @@ export async function initLiff(): Promise<LiffSession | null> {
     idToken,
   };
 }
+
+
+/** เปิดลิงก์ดาวน์โหลดไฟล์ให้ทำงานได้ทั้งในแอป LINE (external browser) และเบราว์เซอร์ปกติ */
+export function openDownloadUrl(relativeOrAbsoluteUrl: string) {
+  const fullUrl = relativeOrAbsoluteUrl.startsWith('http')
+    ? relativeOrAbsoluteUrl
+    : `${window.location.origin}${relativeOrAbsoluteUrl}`;
+
+  if (import.meta.env.VITE_DEV_BYPASS !== 'true' && liff.isInClient()) {
+    liff.openWindow({ url: fullUrl, external: true });
+    return;
+  }
+  window.open(fullUrl, '_blank', 'noopener,noreferrer');
+}

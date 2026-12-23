@@ -8,5 +8,6 @@ import { LiffAuthGuard } from './liff-auth.guard';
   imports: [PrismaModule],
   controllers: [LiffApiController],
   providers: [LiffApiService, LiffAuthGuard],
+  exports: [LiffAuthGuard],
 })
 export class LiffApiModule {}

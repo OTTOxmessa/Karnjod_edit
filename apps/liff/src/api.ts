@@ -1,4 +1,64 @@
 export type TxType = 'INCOME' | 'EXPENSE';
+export type ReportTheme = 'minimal' | 'formal' | 'vibrant';
+export type ReportFormat = 'PDF' | 'XLSX' | 'CSV';
+
+export type ReportConfig = {
+  orientation: 'portrait' | 'landscape';
+  sections: {
+    kpi: boolean;
+    categoryChart: boolean;
+    dailyChart: boolean;
+    budgetSummary: boolean;
+    aiTip: boolean;
+    transactionsTable: boolean;
+  };
+  columns: {
+    date: boolean;
+    note: boolean;
+    category: boolean;
+    type: boolean;
+    amount: boolean;
+    source: boolean;
+  };
+};
+
+export type ReportTemplateItem = {
+  id: string;
+  name: string;
+  theme: ReportTheme;
+  primaryColor: string;
+  config: ReportConfig;
+  updatedAt: string;
+};
+
+export type ReportPreviewResponse = {
+  userName: string;
+  dateLabel: string;
+  totals: { incomeSatang: number; expenseSatang: number; netSatang: number; txCount: number };
+  breakdown: { category: string; totalSatang: number; count: number; percent: number }[];
+  daily: { label: string; incomeSatang: number; expenseSatang: number }[];
+  budgets: {
+    categoryName: string;
+    month: string;
+    limitSatang: number;
+    spentSatang: number;
+    percent: number;
+    status: 'OK' | 'WARNING' | 'OVER';
+  }[];
+  aiTip: string | null;
+  sampleTransactions: TxItem[];
+};
+
+export type GeneratedReportItem = {
+  id: string;
+  format: ReportFormat;
+  status: 'PENDING' | 'READY' | 'FAILED';
+  title: string;
+  dateFrom: string;
+  dateTo: string;
+  createdAt: string;
+  downloadUrl: string | null;
+};
 
 export type CategoryItem = {
   id: string;
@@ -97,4 +157,45 @@ export const api = {
 
   deleteBudget: (token: string, id: string) =>
     apiFetch<{ ok: boolean }>(`/api/budgets/${id}`, token, { method: 'DELETE' }),
+  reportTemplates: (token: string) =>
+    apiFetch<ReportTemplateItem[]>('/api/reports/templates', token),
+
+  createReportTemplate: (
+    token: string,
+    body: { name: string; theme: ReportTheme; primaryColor: string; config: ReportConfig },
+  ) => apiFetch<ReportTemplateItem>('/api/reports/templates', token, { method: 'POST', body: JSON.stringify(body) }),
+
+  deleteReportTemplate: (token: string, id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/reports/templates/${id}`, token, { method: 'DELETE' }),
+
+  previewReport: (
+    token: string,
+    body: { dateFrom: string; dateTo: string; type?: TxType | ''; includeAiTip?: boolean },
+  ) => apiFetch<ReportPreviewResponse>('/api/reports/preview', token, { method: 'POST', body: JSON.stringify(body) }),
+
+  generateReport: (
+    token: string,
+    body: {
+      format: ReportFormat;
+      dateFrom: string;
+      dateTo: string;
+      type?: TxType | '';
+      title: string;
+      theme: ReportTheme;
+      primaryColor: string;
+      config: ReportConfig;
+    },
+  ) =>
+    apiFetch<{ id: string; format: ReportFormat; downloadUrl: string }>('/api/reports/generate', token, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  generatedReports: (token: string) =>
+    apiFetch<GeneratedReportItem[]>('/api/reports', token),
+
+  deleteGeneratedReport: (token: string, id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/reports/${id}`, token, { method: 'DELETE' }),
+  
 };
+

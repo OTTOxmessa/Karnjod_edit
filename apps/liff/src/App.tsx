@@ -12,8 +12,11 @@ import {
 } from 'recharts';
 import { initLiff, LiffSession } from './liff';
 import { api, CategoryItem, DashboardResponse, TxItem, TxType } from './api';
+import ReportDesigner from './ReportDesigner';
 
-type Tab = 'dashboard' | 'transactions' | 'budgets';
+
+type Tab = 'dashboard' | 'transactions' | 'budgets' | 'reports';
+
 
 const PIE_COLORS = ['#0f766e', '#0284c7', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#64748b'];
 
@@ -59,8 +62,8 @@ export default function App() {
   const [initError, setInitError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
-    return t === 'transactions' || t === 'budgets' ? t : 'dashboard';
+  const t = new URLSearchParams(window.location.search).get('tab');
+  return t === 'transactions' || t === 'budgets' || t === 'reports' ? t : 'dashboard';
   });
   const [month, setMonth] = useState<string>(currentBkkMonth);
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
@@ -504,9 +507,19 @@ export default function App() {
         </>
       )}
 
-      <button type="button" className="fab" aria-label="เพิ่มรายการ" onClick={openAddModal}>
-        +
-      </button>
+      {tab === 'reports' && <ReportDesigner token={session.idToken} month={month} />}
+
+      {tab !== 'reports' && (
+        <button type="button" className="fab" aria-label="เพิ่มรายการ" onClick={openAddModal}>
+          +
+        </button>
+      )}
+      
+      {tab !== 'reports' && (
+        <button type="button" className="fab" aria-label="เพิ่มรายการ" onClick={openAddModal}>
+          +
+        </button>
+      )}
 
       <nav className="bottom-nav">
         <div className="bottom-nav-inner">
@@ -533,6 +546,14 @@ export default function App() {
           >
             <span>🎯</span>
             <span>งบประมาณ</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-btn ${tab === 'reports' ? 'active' : ''}`}
+            onClick={() => setTab('reports')}
+          >
+            <span>📄</span>
+            <span>รายงาน</span>
           </button>
         </div>
       </nav>

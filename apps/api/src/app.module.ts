@@ -5,6 +5,8 @@ import { LineModule } from './line/line.module';
 import { FinanceModule } from './finance/finance.module';
 import { AiModule } from './ai/ai.module';
 import { LiffApiModule } from './liff-api/liff-api.module';
+import { StorageModule } from './storage/storage.module';
+import { ReportsModule } from './reports/reports.module';
 
 @Controller()
 class HealthController {
@@ -22,6 +24,8 @@ class HealthController {
     FinanceModule,
     LineModule,
     LiffApiModule,
+    StorageModule,
+    ReportsModule,
   ],
   controllers: [HealthController],
 })
