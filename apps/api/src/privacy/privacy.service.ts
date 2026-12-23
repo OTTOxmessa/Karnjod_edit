@@ -1,8 +1,14 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { unlink } from 'node:fs/promises';
-import path from 'node:path';
+import { resolve, sep } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { PRIVACY_POLICY_VERSION } from '../legal/legal-pages';
+import type { LiffUser } from '../liff-api/liff-auth.guard';
 
 const DELETE_CONFIRM_TEXT = 'ลบข้อมูลทั้งหมด';
 
@@ -12,9 +18,14 @@ export class PrivacyService {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  async getStatus(userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+  async getStatus(liffUser: LiffUser) {
+    const user = await this.prisma.user.upsert({
+      where: { lineUserId: liffUser.lineUserId },
+      create: {
+        lineUserId: liffUser.lineUserId,
+        displayName: liffUser.displayName ?? null,
+      },
+      update: liffUser.displayName ? { displayName: liffUser.displayName } : {},
       select: {
         displayName: true,
         consentAcceptedAt: true,
@@ -30,7 +41,6 @@ export class PrivacyService {
         },
       },
     });
-    if (!user) throw new NotFoundException('ไม่พบผู้ใช้งาน');
 
     return {
       displayName: user.displayName,
@@ -49,15 +59,24 @@ export class PrivacyService {
     };
   }
 
-  async acceptConsent(userId: string) {
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        consentAcceptedAt: new Date(),
+  async acceptConsent(liffUser: LiffUser) {
+    const now = new Date();
+    const updated = await this.prisma.user.upsert({
+      where: { lineUserId: liffUser.lineUserId },
+      create: {
+        lineUserId: liffUser.lineUserId,
+        displayName: liffUser.displayName ?? null,
+        consentAcceptedAt: now,
+        consentVersion: PRIVACY_POLICY_VERSION,
+      },
+      update: {
+        ...(liffUser.displayName ? { displayName: liffUser.displayName } : {}),
+        consentAcceptedAt: now,
         consentVersion: PRIVACY_POLICY_VERSION,
       },
       select: { consentAcceptedAt: true, consentVersion: true },
     });
+
     return {
       ok: true,
       consentAcceptedAt: updated.consentAcceptedAt?.toISOString() ?? null,
@@ -65,13 +84,20 @@ export class PrivacyService {
     };
   }
 
-  async deleteAccount(userId: string, confirmText?: string) {
+  async deleteAccount(lineUserId: string, confirmText?: string) {
     if (confirmText?.trim() !== DELETE_CONFIRM_TEXT) {
       throw new BadRequestException(`กรุณาพิมพ์ "${DELETE_CONFIRM_TEXT}" เพื่อยืนยัน`);
     }
 
-    // 1. ลบข้อมูลส่วนตัวใน DB ภายใน transaction เดียวกันตามลำดับ FK
+    // 1. แปลง lineUserId -> User.id และลบข้อมูลส่วนตัวใน transaction เดียวกันตามลำดับ FK
     const { fileKeys, mode } = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { lineUserId },
+        select: { id: true },
+      });
+      if (!user) throw new NotFoundException('ไม่พบผู้ใช้งาน');
+      const userId = user.id;
+
       const [slips, reports] = await Promise.all([
         tx.slip.findMany({ where: { userId }, select: { imageKey: true } }),
         tx.generatedReport.findMany({
@@ -94,7 +120,7 @@ export class PrivacyService {
       await tx.budget.deleteMany({ where: { userId } });
       await tx.category.deleteMany({ where: { userId } });
 
-      // ตรวจว่ามีประวัติหารบิลร่วมกับผู้อื่นหรือไม่ (กัน FK พังและไม่ทำให้บิลเพื่อนหาย)
+      // ตรวจประวัติหารบิลกลุ่ม (กัน FK พังและไม่ทำให้บิลของคนอื่นคลาดเคลื่อน)
       const [memberCount, expenseCount, shareCount, settlementCount] = await Promise.all([
         tx.groupMember.count({ where: { userId } }),
         tx.groupExpense.count({ where: { paidBy: userId } }),
@@ -128,7 +154,6 @@ export class PrivacyService {
     });
 
     // 2. ลบไฟล์จริงในโฟลเดอร์ STORAGE_LOCAL_DIR หลัง commit สำเร็จ
-    // (หมายเหตุ: ถ้าเปลี่ยนไปใช้ GCS ในอนาคต ให้เรียกเมธอด delete ของ StorageModule ตรงนี้เพิ่ม)
     const deletedFiles = await this.deleteLocalFilesBestEffort(fileKeys);
 
     return { ok: true, mode, deletedFiles };
@@ -138,12 +163,12 @@ export class PrivacyService {
     if ((process.env.STORAGE_DRIVER ?? 'local') !== 'local' || keys.length === 0) {
       return 0;
     }
-    const root = path.resolve(process.env.STORAGE_LOCAL_DIR ?? './storage');
+    const root = resolve(process.env.STORAGE_LOCAL_DIR ?? './storage');
     let removed = 0;
 
     for (const key of keys) {
-      const target = path.resolve(root, key);
-      if (!target.startsWith(root + path.sep)) continue; // กัน path traversal
+      const target = resolve(root, key);
+      if (!target.startsWith(root + sep)) continue; // กัน path traversal
       try {
         await unlink(target);
         removed += 1;

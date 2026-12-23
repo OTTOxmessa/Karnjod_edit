@@ -7,6 +7,7 @@ import { AiModule } from './ai/ai.module';
 import { LiffApiModule } from './liff-api/liff-api.module';
 import { StorageModule } from './storage/storage.module';
 import { ReportsModule } from './reports/reports.module';
+import { PrivacyModule } from './privacy/privacy.module';
 
 @Controller()
 class HealthController {
@@ -26,6 +27,7 @@ class HealthController {
     LiffApiModule,
     StorageModule,
     ReportsModule,
+    PrivacyModule,
   ],
   controllers: [HealthController],
 })
