@@ -12,6 +12,7 @@ COPY apps/api/package.json ./apps/api/package.json
 COPY apps/liff/package.json ./apps/liff/package.json
 
 RUN npm ci
+RUN npm ci && mkdir -p /app/apps/api/node_modules
 
 # คัดลอกซอร์สโค้ด
 COPY apps/api ./apps/api
@@ -44,6 +45,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
