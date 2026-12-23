@@ -213,8 +213,11 @@ export function mainQuickReply(): messagingApi.QuickReply {
   };
 }
 
-/** การ์ดแนะนำการใช้งาน 3 หน้า (Onboarding Carousel) สำหรับ follow และคำสั่ง "วิธีใช้" */
-export function onboardingCarouselMessage(liffUrl?: string): messagingApi.FlexMessage {
+/** การ์ดแนะนำการใช้งาน 7 หน้า (Onboarding Carousel) สำหรับ follow และคำสั่ง "วิธีใช้" */
+export function onboardingCarouselMessage(
+  liffUrl?: string,
+  privacyUrl = 'https://karnjodedit-production.up.railway.app/privacy',
+): messagingApi.FlexMessage {
   const slide = (
     step: string,
     title: string,
@@ -242,35 +245,31 @@ export function onboardingCarouselMessage(liffUrl?: string): messagingApi.FlexMe
     },
   });
 
-  const dashboardBtn: messagingApi.FlexButton = liffUrl
-    ? {
-        type: 'button',
-        style: 'primary',
-        color: TEAL,
-        height: 'sm',
-        action: { type: 'uri', label: 'เปิดแดชบอร์ด', uri: liffUrl },
-      }
-    : {
-        type: 'button',
-        style: 'primary',
-        color: TEAL,
-        height: 'sm',
-        action: { type: 'message', label: 'ลองดูสรุปเดือนนี้', text: 'สรุป' },
-      };
+  const liffButton = (
+    label: string,
+    style: 'primary' | 'secondary' = 'primary',
+  ): messagingApi.FlexButton => {
+    const action: messagingApi.Action = liffUrl
+      ? { type: 'uri', label, uri: liffUrl }
+      : { type: 'message', label: 'ลองดูสรุปเดือนนี้', text: 'สรุป' };
+    return style === 'primary'
+      ? { type: 'button', style: 'primary', color: TEAL, height: 'sm', action }
+      : { type: 'button', style: 'secondary', height: 'sm', action };
+  };
 
   return {
     type: 'flex',
-    altText: 'ยินดีต้อนรับสู่ค้านจด (Karnjod) — พิมพ์จด ส่งสลิป หรือเปิดแดชบอร์ดได้เลย',
+    altText: 'ยินดีต้อนรับสู่การจด (Karnjod) — ปัดซ้าย-ขวาเพื่อดูวิธีใช้งานครบทุกฟังก์ชัน',
     contents: {
       type: 'carousel',
       contents: [
         slide(
-          '1/3 · จดไวในแชท',
+          '1/7 · จดไวในแชท',
           'พิมพ์สั้นๆ หรือคุยปกติได้เลย',
           [
             '• พิมพ์เร็ว: "กาแฟ 65" หรือ "ข้าว 50 น้ำ 15"',
             '• พิมพ์ประโยค: "เมื่อวานซื้อของเข้าบ้าน 350"',
-            '• แก้หมวดหรือยกเลิกได้ทันทีจากปุ่มบนการ์ด',
+            '• กดเปลี่ยนหมวด สร้างหมวดใหม่ หรือยกเลิกได้บนการ์ด',
           ],
           {
             type: 'button',
@@ -280,12 +279,12 @@ export function onboardingCarouselMessage(liffUrl?: string): messagingApi.FlexMe
           },
         ),
         slide(
-          '2/3 · อ่านสลิปอัตโนมัติ',
+          '2/7 · อ่านสลิปอัตโนมัติ',
           'ส่งรูปสลิปหรือใบเสร็จเข้าแชท',
           [
             '• AI อ่านยอดเงิน วันเวลา และธนาคารให้อัตโนมัติ',
-            '• มีระบบตรวจ QR กันบันทึกสลิปซ้ำ',
-            '• ตรวจข้อมูลก่อนกดปุ่ม "บันทึก" ได้ทุกครั้ง',
+            '• ตรวจ QR และแจ้งเตือนเมื่อพบสลิปยอดซ้ำใกล้กัน',
+            '• ตรวจข้อมูลก่อนกด "บันทึก" หรือ "ไม่บันทึก" ได้ทุกครั้ง',
           ],
           {
             type: 'button',
@@ -295,14 +294,64 @@ export function onboardingCarouselMessage(liffUrl?: string): messagingApi.FlexMe
           },
         ),
         slide(
-          '3/3 · แดชบอร์ด & งบประมาณ',
+          '3/7 · ถาม-ตอบสรุปยอด',
+          'เช็กยอดและดูวิธีใช้ได้ทันที',
+          [
+            '• พิมพ์ "สรุป" เพื่อดูสรุปรายรับ-รายจ่ายเดือนนี้',
+            '• ถามเป็นประโยค เช่น "เดือนนี้ใช้จ่ายไปเท่าไหร่แล้ว"',
+            '• กดปุ่มลัดด้านล่าง หรือพิมพ์ "วิธีใช้" เพื่อเปิดการ์ดนี้ซ้ำ',
+          ],
+          {
+            type: 'button',
+            style: 'secondary',
+            height: 'sm',
+            action: { type: 'message', label: 'ดูสรุปเดือนนี้', text: 'สรุป' },
+          },
+        ),
+        slide(
+          '4/7 · แดชบอร์ด & งบประมาณ',
           'เห็นกราฟและคุมงบได้ในที่เดียว',
           [
             '• กราฟสัดส่วนรายจ่ายและรายรับ-รายจ่ายรายวัน',
             '• ค้นหา แก้ไข เพิ่ม และลบรายการย้อนหลัง',
             '• ตั้งงบรายหมวดพร้อมแจ้งเตือนเมื่อใกล้เกินงบ',
           ],
-          dashboardBtn,
+          liffButton('เปิดแดชบอร์ด', 'primary'),
+        ),
+        slide(
+          '5/7 · รายงาน & สลิปย้อนหลัง',
+          'ดาวน์โหลดสรุปและดูหลักฐานได้',
+          [
+            '• เลือกช่วงเวลาสรุปยอดรายรับ-รายจ่ายในหน้าแอป',
+            '• ดาวน์โหลดรายงานเป็นไฟล์ PDF, Excel และ CSV',
+            '• เปิดดูรูปสลิปที่เคยบันทึกไว้ย้อนหลังจากรายการได้',
+          ],
+          liffButton('เปิดหน้ารายงาน', 'primary'),
+        ),
+        slide(
+          '6/7 · โหมดแชทกลุ่ม',
+          'จดค่าใช้จ่ายร่วมกันในกลุ่มได้',
+          [
+            '• ดึงบอทเข้ากลุ่มครอบครัวหรือกลุ่มเที่ยวได้',
+            '• ช่วยจดและติดตามค่าใช้จ่ายส่วนกลางในแชทกลุ่ม',
+            '• ข้อมูลบัญชีส่วนตัวแยกออกจากข้อมูลกลุ่มชัดเจน',
+          ],
+          liffButton('เปิดแอป Karnjod', 'secondary'),
+        ),
+        slide(
+          '7/7 · ความเป็นส่วนตัว (PDPA)',
+          'จัดการสิทธิ์ข้อมูลได้ด้วยตัวเอง',
+          [
+            '• กดยินยอม PDPA ครั้งแรกครั้งเดียวตอนเปิดแอป',
+            '• ส่งออกข้อมูลส่วนตัวทั้งหมดได้ในเมนูตั้งค่า',
+            '• ลบบัญชีและข้อมูลทั้งหมดถาวรได้ทุกเมื่อ',
+          ],
+          {
+            type: 'button',
+            style: 'secondary',
+            height: 'sm',
+            action: { type: 'uri', label: 'อ่านนโยบาย PDPA', uri: privacyUrl },
+          },
         ),
       ],
     },
