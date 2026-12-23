@@ -10,6 +10,11 @@
     "db:up": "docker compose up -d db",
     "dev:api": "npm run start:dev -w apps/api",
     "dev:liff": "npm run dev -w apps/liff",
-    "test": "npm test -w apps/api"
+    "test": "npm test -w apps/api",
+    "build:api": "npm run build -w apps/api",
+    "build:liff": "npm run build -w apps/liff",
+    "build": "npm run build:api && npm run build:liff",
+    "start": "node apps/api/dist/main.js"
   }
 }
+  

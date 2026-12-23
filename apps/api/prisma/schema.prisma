@@ -62,6 +62,8 @@ enum ReportStatus {
 }
 
 model User {
+  consentAcceptedAt   DateTime?
+  consentVersion      String?
   id                  String            @id @default(cuid())
   lineUserId          String            @unique
   displayName         String?

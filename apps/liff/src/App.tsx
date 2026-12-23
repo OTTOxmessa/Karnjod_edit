@@ -11,8 +11,16 @@ import {
   YAxis,
 } from 'recharts';
 import { initLiff, LiffSession } from './liff';
-import { api, CategoryItem, DashboardResponse, TxItem, TxType } from './api';
 import ReportDesigner from './ReportDesigner';
+import {
+  api,
+  CategoryItem,
+  DashboardResponse,
+  PrivacyStatusResponse,
+  TxItem,
+  TxType,
+} from './api';
+import PrivacyModal from './PrivacyModal';
 
 
 type Tab = 'dashboard' | 'transactions' | 'budgets' | 'reports';
@@ -91,6 +99,11 @@ export default function App() {
   const [budgetCatId, setBudgetCatId] = useState('');
   const [budgetAmount, setBudgetAmount] = useState('');
 
+  // สถานะ PDPA / ความยินยอม / ลบบัญชี
+  const [privacy, setPrivacy] = useState<PrivacyStatusResponse | null>(null);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [accountDeleted, setAccountDeleted] = useState(false);
+
   useEffect(() => {
     initLiff()
       .then((s) => s && setSession(s))
@@ -98,11 +111,11 @@ export default function App() {
   }, []);
 
   const loadData = useCallback(async () => {
-    if (!session) return;
+    if (!session || accountDeleted) return;
     setLoading(true);
     setBannerError(null);
     try {
-      const [dash, txRes, cats] = await Promise.all([
+      const [dash, txRes, cats, priv] = await Promise.all([
         api.dashboard(session.idToken, month),
         api.transactions(session.idToken, {
           month,
@@ -111,16 +124,18 @@ export default function App() {
           q: searchQ,
         }),
         api.categories(session.idToken),
+        api.privacyStatus(session.idToken),
       ]);
       setDashboard(dash);
       setTxs(txRes.items);
       setCategories(cats);
+      setPrivacy(priv);
     } catch (e) {
       setBannerError(e instanceof Error ? e.message : 'โหลดข้อมูลไม่สำเร็จ');
     } finally {
       setLoading(false);
     }
-  }, [session, month, filterType, filterCat, searchQ]);
+  }, [session, accountDeleted, month, filterType, filterCat, searchQ]);
 
   useEffect(() => {
     void loadData();
@@ -250,6 +265,15 @@ export default function App() {
     );
   }
 
+  if (accountDeleted) {
+    return (
+      <div className="center-state">
+        <strong>ลบข้อมูลบัญชีเรียบร้อยแล้ว</strong>
+        <span>คุณสามารถปิดหน้าต่างนี้ได้ทันที</span>
+      </div>
+    );
+  }
+
   const alertBudgets = dashboard?.budgets.filter((b) => b.status !== 'OK') ?? [];
 
   return (
@@ -259,13 +283,25 @@ export default function App() {
           <h1 className="user-title">Karnjod</h1>
           <p className="user-sub">สวัสดี {session.displayName}</p>
         </div>
-        <div className="month-nav">
-          <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
-            ◀
-          </button>
-          <span>{formatThaiMonth(month)}</span>
-          <button type="button" onClick={() => setMonth((m) => shiftMonth(m, 1))}>
-            ▶
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div className="month-nav">
+            <button type="button" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
+              ◀
+            </button>
+            <span>{formatThaiMonth(month)}</span>
+            <button type="button" onClick={() => setMonth((m) => shiftMonth(m, 1))}>
+              ▶
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label="ความเป็นส่วนตัวและบัญชี"
+            disabled={!privacy}
+            onClick={() => setPrivacyOpen(true)}
+            style={{ padding: '6px 8px', lineHeight: 1, flexShrink: 0 }}
+          >
+            ⚙️
           </button>
         </div>
       </header>
@@ -514,12 +550,7 @@ export default function App() {
           +
         </button>
       )}
-      
-      {tab !== 'reports' && (
-        <button type="button" className="fab" aria-label="เพิ่มรายการ" onClick={openAddModal}>
-          +
-        </button>
-      )}
+
 
       <nav className="bottom-nav">
         <div className="bottom-nav-inner">
@@ -644,6 +675,19 @@ export default function App() {
             </div>
           </form>
         </div>
+      )}
+      {privacy && (privacy.needsConsent || privacyOpen) && (
+        <PrivacyModal
+          token={session.idToken}
+          status={privacy}
+          requiredConsent={privacy.needsConsent}
+          onClose={() => setPrivacyOpen(false)}
+          onUpdated={loadData}
+          onDeleted={() => {
+            setPrivacyOpen(false);
+            setAccountDeleted(true);
+          }}
+        />
       )}
     </div>
   );

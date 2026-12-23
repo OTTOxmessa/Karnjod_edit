@@ -2,6 +2,22 @@ export type TxType = 'INCOME' | 'EXPENSE';
 export type ReportTheme = 'minimal' | 'formal' | 'vibrant';
 export type ReportFormat = 'PDF' | 'XLSX' | 'CSV';
 
+export type PrivacyStatusResponse = {
+  displayName: string | null;
+  consentAcceptedAt: string | null;
+  consentVersion: string | null;
+  currentPolicyVersion: string;
+  needsConsent: boolean;
+  counts: {
+    transactions: number;
+    slips: number;
+    budgets: number;
+    reports: number;
+    templates: number;
+  };
+};
+
+
 export type ReportConfig = {
   orientation: 'portrait' | 'landscape';
   sections: {
@@ -196,6 +212,23 @@ export const api = {
 
   deleteGeneratedReport: (token: string, id: string) =>
     apiFetch<{ ok: boolean }>(`/api/reports/${id}`, token, { method: 'DELETE' }),
+
+  privacyStatus: (token: string) =>
+    apiFetch<PrivacyStatusResponse>('/api/privacy/me', token),
+
+  acceptConsent: (token: string) =>
+    apiFetch<{ ok: boolean; consentAcceptedAt: string | null; consentVersion: string | null }>(
+      '/api/privacy/consent',
+      token,
+      { method: 'POST' },
+    ),
+
+  deleteAccount: (token: string, confirmText: string) =>
+    apiFetch<{ ok: boolean; mode: 'deleted' | 'anonymized'; deletedFiles: number }>(
+      '/api/privacy/account',
+      token,
+      { method: 'DELETE', body: JSON.stringify({ confirmText }) },
+    ),
   
 };
 
